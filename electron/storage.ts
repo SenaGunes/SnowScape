@@ -1,0 +1,130 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { app } from 'electron';
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_STATE,
+  SnowScapeSettings,
+  SnowScapeState,
+  SnowmanData
+} from '../shared/types';
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n));
+}
+
+function sanitizeSettings(raw: Partial<SnowScapeSettings> | undefined): SnowScapeSettings {
+  const s = raw ?? {};
+  const validThemes = new Set([
+    'pastel-morning',
+    'powder-sunset',
+    'lavender-night',
+    'cozy-village',
+    'minimal-forest'
+  ]);
+
+  return {
+    theme: validThemes.has(String(s.theme)) ? (s.theme as SnowScapeSettings['theme']) : DEFAULT_SETTINGS.theme,
+    snowDensity: typeof s.snowDensity === 'number' ? clamp(s.snowDensity, 0, 100) : DEFAULT_SETTINGS.snowDensity,
+    windStrength: typeof s.windStrength === 'number' ? clamp(s.windStrength, -50, 50) : DEFAULT_SETTINGS.windStrength,
+    plowCount: typeof s.plowCount === 'number' ? clamp(Math.round(s.plowCount), 0, 3) : DEFAULT_SETTINGS.plowCount,
+    targetFps: s.targetFps === 30 ? 30 : 60,
+    livingWorldEnabled:
+      typeof s.livingWorldEnabled === 'boolean' ? s.livingWorldEnabled : DEFAULT_SETTINGS.livingWorldEnabled,
+    soundEnabled: typeof s.soundEnabled === 'boolean' ? s.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
+    soundVolume: typeof s.soundVolume === 'number' ? clamp(s.soundVolume, 0, 1) : DEFAULT_SETTINGS.soundVolume,
+    backgroundOpacity:
+      typeof s.backgroundOpacity === 'number' ? clamp(s.backgroundOpacity, 0, 1) : DEFAULT_SETTINGS.backgroundOpacity,
+    alwaysOnTop: typeof s.alwaysOnTop === 'boolean' ? s.alwaysOnTop : DEFAULT_SETTINGS.alwaysOnTop,
+    autoStart: typeof s.autoStart === 'boolean' ? s.autoStart : DEFAULT_SETTINGS.autoStart,
+    lowPowerMode: typeof s.lowPowerMode === 'boolean' ? s.lowPowerMode : DEFAULT_SETTINGS.lowPowerMode,
+    customWallpaperUrl: typeof s.customWallpaperUrl === 'string' ? s.customWallpaperUrl : null,
+    customWallpaperPath: typeof s.customWallpaperPath === 'string' ? s.customWallpaperPath : null,
+    customWallpaperOpacity:
+      typeof s.customWallpaperOpacity === 'number'
+        ? clamp(s.customWallpaperOpacity, 0, 1)
+        : DEFAULT_SETTINGS.customWallpaperOpacity
+  };
+}
+
+function sanitizeSnowmen(raw: unknown): SnowmanData[] {
+  if (!Array.isArray(raw)) return [];
+  const result: SnowmanData[] = [];
+  for (const item of raw.slice(0, 24)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<SnowmanData>;
+    if (typeof obj.id !== 'string' || !Array.isArray(obj.radii) || obj.radii.length < 2) continue;
+    const radii = obj.radii.slice(0, 3).map((r) => clamp(Number(r) || 24, 12, 62));
+    const c = (obj.customization ?? {}) as Partial<SnowmanData['customization']>;
+    result.push({
+      id: obj.id,
+      xRatio: clamp(Number(obj.xRatio) || 0.5, 0.04, 0.96),
+      bottomOffset: clamp(Number(obj.bottomOffset) || 0, 0, 140),
+      scale: clamp(Number(obj.scale) || 1, 0.7, 1.45),
+      radii,
+      customization: {
+        name: typeof c.name === 'string' ? c.name.slice(0, 24) : '',
+        hat: c.hat ?? 'none',
+        face: c.face ?? 'classic',
+        outfit: c.outfit ?? 'none',
+        outfitColor: typeof c.outfitColor === 'string' ? c.outfitColor : '#E8B4C8',
+        accessory: c.accessory ?? 'none'
+      },
+      createdAt: typeof obj.createdAt === 'number' ? obj.createdAt : Date.now()
+    });
+  }
+  return result;
+}
+
+export function getStateFilePath(): string {
+  return path.join(app.getPath('userData'), 'snowscape-state.json');
+}
+
+export function loadPersistedState(): SnowScapeState {
+  const filePath = getStateFilePath();
+  try {
+    if (!fs.existsSync(filePath)) {
+      return structuredClone(DEFAULT_STATE);
+    }
+    const rawText = fs.readFileSync(filePath, 'utf-8');
+    const parsed = JSON.parse(rawText) as Partial<SnowScapeState>;
+    const settings = sanitizeSettings(parsed.settings);
+    if (settings.customWallpaperPath && !fs.existsSync(settings.customWallpaperPath)) {
+      settings.customWallpaperPath = null;
+      settings.customWallpaperUrl = null;
+    }
+    return {
+      version: 1,
+      settings,
+      snowmen: sanitizeSnowmen(parsed.snowmen),
+      snowReserve: typeof parsed.snowReserve === 'number' ? clamp(parsed.snowReserve, 0, 999) : DEFAULT_STATE.snowReserve
+    };
+  } catch {
+    return structuredClone(DEFAULT_STATE);
+  }
+}
+
+export function savePersistedState(state: SnowScapeState): boolean {
+  const filePath = getStateFilePath();
+  const dir = path.dirname(filePath);
+  const tmpPath = `${filePath}.tmp`;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const sanitized: SnowScapeState = {
+      version: 1,
+      settings: sanitizeSettings(state.settings),
+      snowmen: sanitizeSnowmen(state.snowmen),
+      snowReserve: clamp(Number(state.snowReserve) || 0, 0, 999)
+    };
+    fs.writeFileSync(tmpPath, JSON.stringify(sanitized, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, filePath);
+    return true;
+  } catch {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      // ignore cleanup failure
+    }
+    return false;
+  }
+}
