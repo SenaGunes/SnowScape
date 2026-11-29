@@ -94,14 +94,46 @@ test('Snow develops natural concentrations before dispatch and falls after plowi
   assert.ok(Math.max(...depths) - Math.min(...depths) > 4);
   plows.syncCount(1, width);
   let region;
+  const deposited = snow.getSnowMass();
+  let reserve = 0;
   for (let frame = 0; frame < 2200; frame++) {
-    plows.update(dt, width, height, snow, particles, () => {}, eligible);
+    plows.update(dt, width, height, snow, particles, (credit) => { reserve += credit; }, eligible);
     const vehicle = plows.getPlows()[0];
     if (vehicle && !region) region = { ...vehicle.zone, before: snow.averageDepth(vehicle.zone.start, vehicle.zone.end, eligible) };
     if (region && !vehicle) break;
   }
   assert.ok(region && snow.averageDepth(region.start, region.end, eligible) < region.before);
   assert.equal(plows.getPlows().length, 0);
+  assert.ok(Math.abs(snow.getSnowMass() + reserve - deposited) < 1e-6);
+});
+
+test('Opposite winds displace fresh drifts in opposite directions, and long storms retain sheltered relief', () => {
+  const width = 1040, height = 700;
+  const east = new SnowEngine(width, height), west = new SnowEngine(width, height);
+  const dry = new SnowEngine(width, height);
+  const start = east.getSnowMass();
+  for (let frame = 0; frame < 750; frame++) {
+    for (const [snow, wind, density] of [[east,40,48],[west,-40,48],[dry,0,0]]) snow.update(.04,density,wind,true);
+    if (frame === 125) assert.ok(east.getSnowMass() > start);
+  }
+  const diff = (shift) => {
+    let total = 0;
+    for (let x = 140; x <= 900; x += 8) {
+      const easternGrowth = east.getHeightAt(x) - dry.getHeightAt(x);
+      const westernGrowth = west.getHeightAt(x - shift) - dry.getHeightAt(x - shift);
+      total += (easternGrowth - westernGrowth) ** 2;
+    }
+    return total;
+  };
+  // At ±40 the lee profile moves ±40 px. Physical smoothing reduces local variation but keeps the sign.
+  assert.ok(diff(80) < diff(0) && diff(80) < diff(-80));
+  for (let frame = 0; frame < 3900; frame++) east.update(.2,100,40,true);
+  const profile = Array.from({ length: 65 }, (_, i) => east.getHeightAt(i * 16));
+  assert.ok(Math.max(...profile) <= 78 && Math.max(...profile) - Math.min(...profile) > 3);
+  const x = profile.indexOf(Math.max(...profile)) * 16;
+  const before = east.getSnowMass();
+  const scoop = east.scoopSnow(x, 24, 7);
+  assert.ok(scoop > 0 && Math.abs(east.getSnowMass() + scoop - before) < 1e-7);
 });
 
 test('Ornaments reject locked, duplicate and occupied placements and survive a save round trip', () => {

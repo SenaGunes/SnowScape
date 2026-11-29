@@ -1,5 +1,11 @@
 # Değişiklik Günlüğü
 
+## [1.8.2]
+
+- Ana meydan çamı önceki sürüme göre %10 büyütüldü. Süsler ve tıklama alanları ağaç ölçeğini izliyor. On iki kayıtlı dal kimliği korundu.
+- Ev ve kafe ışıkları ısıtıldı. Sokak lambaları ve çam ışıkları kar üzerinde daha geniş, yumuşak yansımalar oluşturuyor. Zemin gölgeleri tekrar kullanılan bir çizimle yumuşatıldı.
+- Rüzgâr, yağışı siperli bölgelere taşıyor. Yerel kar birikimi doldukça yavaşlıyor. Araçlar biriken karı küreyebiliyor ve kar topları bu karla büyüyebiliyor. Patika, ev ve ağaç diplerindeki kar görünümü aynı fiziksel derinlikten okunuyor. Ön plandaki açık ve koyu yüzeyler karın gerçek eğimine göre çiziliyor.
+
 ## [1.8.1]
 
 - Meydan çamı ve süsler %10 büyütüldü. On iki yuva yeni dal silüetine yerleştirildi ve tıklama alanları büyütüldü. Kayıtlı süs kimlikleri ve yerleşim sırası korundu.

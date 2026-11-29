@@ -5,14 +5,23 @@ export function railY(x: number, width: number, height: number): number {
     + (progress - 0.5) * 8;
 }
 
+let shadowStamp: HTMLCanvasElement | undefined;
+
 export function groundShadow(ctx: CanvasRenderingContext2D, radius: number, alpha = 0.22): void {
+  if (!shadowStamp) {
+    const stamp = ctx.canvas.ownerDocument.createElement('canvas');
+    stamp.width = 64; stamp.height = 64;
+    const paint = stamp.getContext('2d')!;
+    const shade = paint.createRadialGradient(30, 29, 1, 32, 32, 31);
+    shade.addColorStop(0, 'rgba(70,92,118,.94)');
+    shade.addColorStop(.40, 'rgba(91,114,141,.58)');
+    shade.addColorStop(1, 'rgba(102,123,150,0)');
+    paint.fillStyle = shade; paint.fillRect(0, 0, 64, 64);
+    shadowStamp = stamp;
+  }
   ctx.save();
-  ctx.scale(1, 0.24);
-  const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-  shade.addColorStop(0, `rgba(72,98,111,${alpha})`);
-  shade.addColorStop(1, 'rgba(72,98,111,0)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+  ctx.globalAlpha *= alpha;
+  ctx.drawImage(shadowStamp, -radius * .89, -radius * .16, radius * 2, radius * .49);
   ctx.restore();
 }
 

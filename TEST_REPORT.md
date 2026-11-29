@@ -1,5 +1,23 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.8.2 — Çevresel ışık ve rüzgâra bağlı kar
+
+Windows 10 x64 ve Electron 33.4.11 ile çalıştırıldı. Tip denetimi ve 27 motor testi geçti.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Araç kapalı ve açık | Yağış sırasında araçlar kapalıyken zemin kütlesi ve derinlik farkı arttı. Araç açılınca yoğun bölge temizlendi. Yağış durdurulduğunda zemin ve kar rezervinin toplamı korunarak görev tamamlandı. |
+| Yağış, rüzgâr ve üst sınır | Hafif ve kuvvetli yağış farklı miktarda birikim üretti. ±40 rüzgârla birikim profili karşı yönlere kaydı. 780 saniyelik yoğun yağış simülasyonundan sonra tepe derinliği 78 pikseli aşmadı ve yüzeyde yükseklik farkı kaldı. |
+| Kar topu ve birikim | Yoğun bölgeden alınan kar, zemindeki azalışla aynı kütledeydi. Çatı, ağaç, kar topu ve küreme aracı kütle regresyonları geçti. |
+| Çam, ışık ve yerleşim | On iki dal yuvasının ve sıcak zemin yansımasının görünümü incelendi. Yuvaya sürükleyerek ve tıklayarak takılan süsler yeniden açılışta korundu. Dört sahne boyutunda (1853 × 1080 dahil) yerleşim, üç boyutta da kişiselleştirme paneli doğrulandı. |
+| Canlı temizleme | İki araç sırayla göreve çıktı ve karşı kenarlardan ayrıldı. Yoğun bölge ölçümü 61,2'den 42,8'e indi. Toplama yığını 27,2'den 78,0 piksele çıktı. |
+| Windows ve kayıt | Paket içindeki EXE ve Portable, geçici profille açıldı ve önceki kardan adamı yeniden yükledi. Yerel imleç sorgusunda üst bölge alttaki Chrome penceresine, kontrol çubuğu SnowScape’e, görev çubuğu Explorer’a yöneldi. Duraklatıldığında iki çalıştırıcı da sıfır kare üretti. |
+| Windows paketleri | x64 Setup ve Portable oluşturuldu. İki dosya da 7-Zip içerik denetimini sıfır çıkış koduyla tamamladı. Arşiv sonrasında ek veri bulunduğuna ilişkin NSIS uyarısı kaydedildi. Setup başlatıcısının süreç açılışı doğrulandı. Tam kurulum bu oturumda denenmedi. |
+
+Görünür 1853 × 1080 pencerede kararlı ölçümde paket içindeki EXE 59,7–59,8 FPS (p95 17,0–17,1 ms), Portable 60,0 FPS (p95 17,1 ms) verdi. Açılışı da kapsayan kısa örnekler sırasıyla 53,0 ve 54,2 FPS ölçüldü. 30 FPS modunda ölçümler 29,5 ve 30,0 FPS oldu.
+
+Paket içindeki EXE’nin kısa örneğinde dört süreç toplam 371,5 MiB çalışma kümesi ve sistem kapasitesinin %14’ü kadar CPU kullandı. En yoğun GPU motoru ortalama %35,2 ve tepe %36,6 ölçüldü. Windows 11, fiziksel çoklu monitör ve uzun süreli kaynak tüketimi bu koşuda ölçülmedi.
+
 ## 1.8.1 — Çam, araçlar ve hayvan animasyonları
 
 Windows 10 x64 ve Electron 33.4.11 ile doğrulandı. TypeScript denetimi ve 26 motor testi geçti.
