@@ -1,5 +1,13 @@
 # Değişiklik Günlüğü
 
+## [1.5.0] — 2026-11-29
+
+- Kar ve Fizik ayarlarına otomatik, hafif, lapa lapa, rüzgârlı ve yoğun kar seçimleri eklendi. Geçişler kademeli, fiziksel birikim düşük güç modundaki çizim bütçesinden bağımsızdır.
+- Üç derinlik katmanı, sıcak lamba ışığından geçen taneler, yağışla silinen izler ve kardan adamların üzerinde ince kar.
+- Çatı ve dal karı etkileşimle zemine aktarılır. Zemine sığmayan taşınmış kar rezerve eklenir. Küreme yükü ile kar topu büyümesi aynı fiziksel miktara bağlıdır.
+- Küreme rotaları ortak bölgesel kar derinliğini kullanır. Arka arkaya engellenen araçlar beklemede kalmadan arka şeritten çıkar, engellenen bölge geçici olarak ertelenir.
+- Mevcut çevre ve kayıt yapısı korundu. Eski kayıtlar varsayılan olarak otomatik hava moduna geçer.
+
 ## [1.4.0] — 2026-11-29
 
 - Kar küreme araçları yoğun bölgeleri önceliklendirir ve tek tek göreve çıkar. Engelli rotalarda geri çekilir, çıkış yönünü değiştirebilir ve iki güzergâh da kapalıysa nesnelere temas etmeden arka şeritten ayrılır.

@@ -28,6 +28,7 @@ export interface SnowPlow {
   bypass: boolean;
   laneOffset: number;
   reverseRemaining: number;
+  recoveryAttempts: number;
 }
 
 const DISPATCH_DEPTH = 31;
@@ -45,6 +46,9 @@ export class PlowSystem {
   private nextVehicle = 0;
   private scanDelay = 0;
   private width = 0;
+  private snowfall = 0;
+
+  public setSnowfall(rate: number): void { this.snowfall = rate; }
   private deferredZone: { start: number; time: number } | null = null;
 
   public syncCount(count: number, width: number): void {
@@ -69,17 +73,6 @@ export class PlowSystem {
     return side === 1 ? COLLECTION_INSET : width - COLLECTION_INSET;
   }
 
-  private density(snow: SnowEngine, start: number, end: number, canClear: (x: number) => boolean): number {
-    let sum = 0;
-    let count = 0;
-    for (let x = start + 4; x < end; x += 8) {
-      if (!canClear(x)) continue;
-      sum += snow.getHeightAt(x);
-      count++;
-    }
-    return count > 0 ? sum / count : 0;
-  }
-
   private findZone(snow: SnowEngine, width: number, canClear: (x: number) => boolean, accept: (zone: SnowZone) => boolean): SnowZone | null {
     const margin = COLLECTION_INSET + 34;
     const count = Math.max(3, Math.ceil((width - margin * 2) / 200));
@@ -88,7 +81,7 @@ export class PlowSystem {
     for (let i = 0; i < count; i++) {
       const start = margin + i * span;
       const end = start + span;
-      const density = this.density(snow, start, end, canClear);
+      const density = snow.averageDepth(start, end, canClear);
       const zone = { start, end, density };
       if (density >= DISPATCH_DEPTH && (!best || density > best.density) && accept(zone)) best = zone;
     }
@@ -104,7 +97,7 @@ export class PlowSystem {
     onSnowCollected: (amount: number) => void,
     canClear: (x: number) => boolean = () => true
   ): void {
-    for (const track of this.tracks) track.life -= dt;
+    for (const track of this.tracks) track.life -= dt * (.45 + this.snowfall * 2.4);
     while (this.tracks.length && this.tracks[0].life <= 0) this.tracks.shift();
     this.scanDelay -= dt;
     if (this.deferredZone) {
@@ -130,7 +123,7 @@ export class PlowSystem {
         const x = entrySide === 1 ? -45 : width + 45;
         this.active.push({
           id: this.nextVehicle, x, dir: entrySide, mode: 'approach', zone, entrySide,
-          returnSide: entrySide, bypass: false, laneOffset: 0, reverseRemaining: 0,
+          returnSide: entrySide, bypass: false, laneOffset: 0, reverseRemaining: 0, recoveryAttempts: 0,
           passes: 0, carriedSnow: 0, wheelAngle: 0, lastTrackX: x, flash: 0, blockedFor: 0
         });
         this.nextVehicle = (this.nextVehicle + 1) % this.fleetSize;
@@ -154,8 +147,9 @@ export class PlowSystem {
     const reachable = sides.find((side) =>
       this.pathOpen(plow.x, side === 1 ? -45 : width + 45, width, canClear)
     );
+    const alreadyRecovering = ++plow.recoveryAttempts >= 2;
     plow.returnSide = reachable ?? (plow.x < width / 2 ? 1 : -1);
-    plow.bypass = reachable === undefined;
+    plow.bypass = reachable === undefined || alreadyRecovering;
     plow.reverseRemaining = 22;
     plow.blockedFor = 0;
     plow.mode = plow.carriedSnow > 0 ? 'deliver' : 'exit';
@@ -211,7 +205,7 @@ export class PlowSystem {
     if (plow.mode === 'clear') {
       const bladeX = plow.x + plow.dir * BLADE_OFFSET;
       const depth = Math.max(0, snow.getHeightAt(bladeX) - FLOOR);
-      const collected = snow.scoopSnow(bladeX, 16, dt * (9 + depth * .48), FLOOR, scoopAllowed);
+      const collected = snow.scoopSnow(bladeX, 16, dt * (9 + depth * .48), FLOOR, scoopAllowed, CAPACITY - plow.carriedSnow);
       plow.carriedSnow += collected;
       if (collected > .15 && Math.random() < dt * 12) {
         particles.emit('snow-puff', bladeX, snow.getSurfaceY(bladeX, height) - 2, 1, ['#F7FAFA', '#E1EDF1']);
@@ -228,7 +222,7 @@ export class PlowSystem {
     } else if (plow.mode === 'clear' && (arrived || plow.carriedSnow >= CAPACITY)) {
       plow.passes++;
       if (arrived && plow.carriedSnow < CAPACITY && plow.passes < 3 &&
-          this.density(snow, zone.start, zone.end, canClear) > CLEARED_DEPTH) {
+          snow.averageDepth(zone.start, zone.end, canClear) > CLEARED_DEPTH) {
         plow.dir = plow.dir === 1 ? -1 : 1;
       } else {
         plow.mode = plow.carriedSnow > 0 ? 'deliver' : 'exit';
@@ -236,8 +230,8 @@ export class PlowSystem {
     } else if (plow.mode === 'deliver' && arrived) {
       const site = this.collectionX(width, returnSide);
       // Keep the reserve and the usable ground pile as separate portions of the load.
-      const deposited = snow.depositSnow(site, 27, plow.carriedSnow * 0.64, canClear);
-      onSnowCollected(Math.max(0, plow.carriedSnow - deposited) * 0.12);
+      const deposited = snow.depositSnow(site, 27, plow.carriedSnow * .64, canClear);
+      onSnowCollected(Math.max(0, plow.carriedSnow - deposited));
       particles.emit('snow-puff', site, snow.getSurfaceY(site, height) - 2, 6, ['#FFFFFF', '#E5EEF4']);
       plow.carriedSnow = 0;
       plow.mode = 'exit';

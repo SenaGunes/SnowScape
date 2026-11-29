@@ -90,7 +90,8 @@ export class TreeSnow {
       Math.min(12, Math.ceil(mass / 5)), ['#F8FBFF', '#E3ECF5']);
   }
 
-  public update(dt: number, density: number, snow: SnowEngine): void {
+  public update(dt: number, density: number, snow: SnowEngine): number {
+    let overflow = 0;
     for (const tree of this.trees) {
       tree.cooldown = Math.max(0, tree.cooldown - dt);
       tree.sway = Math.max(0, tree.sway - dt);
@@ -102,8 +103,9 @@ export class TreeSnow {
       fall.ground = snow.getSurfaceY(fall.tree.x);
       if (fall.time > 0) continue;
       const deposited = snow.depositSnow(fall.tree.x, 17 + fall.tree.scale * 12, fall.mass);
-      fall.tree.snow = Math.min(96, fall.tree.snow + Math.max(0, fall.mass - deposited));
+      overflow += Math.max(0, fall.mass - deposited);
       this.falling.splice(i, 1);
     }
+    return overflow;
   }
 }

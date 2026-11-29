@@ -1,3 +1,4 @@
+import { ballSnowMass, radiusFromSnow } from '../../shared/snowMass.ts';
 import type { SnowCircle } from './snowmanGeometry.ts';
 import { drawPackedSnow } from './packedSnow.ts';
 import Matter from 'matter-js';
@@ -9,6 +10,7 @@ export interface SnowballEntity {
   id: string;
   body: Matter.Body;
   radius: number;
+  mass: number;
   rollAngle: number;
   isDragging: boolean;
   lastX: number;
@@ -93,6 +95,7 @@ export class PhysicsWorld {
       id: `ball-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       body,
       radius: r,
+      mass: ballSnowMass(r),
       rollAngle: 0,
       isDragging: false,
       lastX: clampedX,
@@ -100,11 +103,6 @@ export class PhysicsWorld {
     };
     this.balls.push(entity);
 
-    // Keep maximum active loose snowballs tidy to protect RAM/CPU
-    if (this.balls.length > 14) {
-      const oldest = this.balls.find((b) => !b.isDragging);
-      if (oldest) this.removeBall(oldest.id);
-    }
 
     return entity;
   }
@@ -218,9 +216,9 @@ export class PhysicsWorld {
         const samples = Math.ceil(dist / Math.max(6, ball.radius * 0.55));
         let scooped = 0;
         for (let i = 1; i <= samples; i++) {
-          scooped += snowEngine.scoopSnow(targetX - dx * (1 - i / samples), ball.radius * 0.78, dist * 0.042 / samples);
+          scooped += snowEngine.scoopSnow(targetX - dx * (1 - i / samples), ball.radius * 0.78, dist * 0.042 / samples, 8, undefined, ballSnowMass(MAX_BALL_RADIUS) - ball.mass - scooped);
         }
-        this.growBall(ball, scooped * 0.84 / ball.radius);
+        this.growBall(ball, scooped);
       }
       if (Math.random() < 0.32) {
         particles.emit('snow-puff', targetX, surfaceY - 3, 1, ['#FFFFFF', '#EAF4FC']);
@@ -241,9 +239,10 @@ export class PhysicsWorld {
     return ball;
   }
 
-  private growBall(ball: SnowballEntity, deltaRadius: number): void {
-    if (deltaRadius <= 0 || ball.radius >= MAX_BALL_RADIUS) return;
-    const nextRadius = Math.min(MAX_BALL_RADIUS, ball.radius + deltaRadius);
+  private growBall(ball: SnowballEntity, mass: number): void {
+    if (mass <= 0 || ball.radius >= MAX_BALL_RADIUS) return;
+    ball.mass += mass;
+    const nextRadius = Math.min(MAX_BALL_RADIUS, radiusFromSnow(ball.mass));
     const ratio = nextRadius / ball.radius;
     Matter.Body.scale(ball.body, ratio, ratio);
     ball.radius = nextRadius;
@@ -280,8 +279,8 @@ export class PhysicsWorld {
       if (Math.abs(dx) > 0.4 && bottomY >= surfaceY - 6) {
         ball.rollAngle += dx / Math.max(12, ball.radius);
         if (ball.radius < MAX_BALL_RADIUS) {
-          const scooped = snowEngine.scoopSnow(pos.x, ball.radius * 0.8, Math.abs(dx) * 0.035);
-          this.growBall(ball, scooped * 0.84 / ball.radius);
+          const scooped = snowEngine.scoopSnow(pos.x, ball.radius * 0.8, Math.abs(dx) * 0.035, 8, undefined, ballSnowMass(MAX_BALL_RADIUS) - ball.mass);
+          this.growBall(ball, scooped);
         }
       }
 

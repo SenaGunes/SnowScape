@@ -1,3 +1,5 @@
+import { WeatherSystem } from './engine/WeatherSystem';
+import { ballSnowMass, SNOW_PER_RESERVE } from '../shared/snowMass';
 import { GIFT_REWARDS } from '../shared/giftRewards';
 import { placeSnowman, snowmanCircles } from './engine/snowmanGeometry';
 import type { WinterTree } from './engine/TreeSnow';
@@ -68,7 +70,7 @@ export const App: React.FC = () => {
   const dragSnowmanRef = useRef<DragSnowmanState | null>(null);
   const ignoreMouseRef = useRef<boolean>(true);
   const toastTimerRef = useRef<number | null>(null);
-  const reserveAccumRef = useRef(0);
+  const weatherRef = useRef(new WeatherSystem());
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -107,6 +109,7 @@ export const App: React.FC = () => {
       if (!physics || !snow) return;
 
       const cur = stateRef.current;
+      if (physics.getBalls().length >= 14) { showToast('Önce mevcut kar toplarından birini kullan.'); return; }
       if (cur.snowReserve < 3) {
         showToast('Yeterli kar birikmesini veya kar küreme araçlarını bekleyin');
         return;
@@ -235,8 +238,15 @@ export const App: React.FC = () => {
       const theme = THEMES[curState.settings.theme];
 
       // Update simulation systems
-      snow.update(dt, curState.settings.snowDensity, curState.settings.windStrength, curState.settings.lowPowerMode);
-      scene.treeSnow.update(dt, curState.settings.snowDensity, snow);
+      const settings = curState.settings;
+      const weather = weatherRef.current.update(dt, settings.weatherMode);
+      const precipitation = settings.snowDensity / 100 * weather.accumulation;
+      snow.update(dt, settings.snowDensity, settings.windStrength, settings.lowPowerMode, weather,
+        settings.backgroundOpacity > 0 ? scene.lamps : []);
+      const treeOverflow = scene.treeSnow.update(dt, precipitation * 100, snow);
+      snowmenSys.setSnowfall(dt, precipitation);
+      plows.setSnowfall(precipitation);
+      let reserveMass = treeOverflow + scene.roofSnow.update(dt, precipitation, snow);
       const balls = physics.getBalls();
       const canMoveSnow = (x: number) => (
         !balls.some((ball) => Math.abs(x - ball.body.position.x) <= ball.radius + 5 &&
@@ -244,18 +254,14 @@ export const App: React.FC = () => {
         !curState.snowmen.some((snowman) => Math.abs(x - snowman.xRatio * width) <=
           (snowman.radii[0] ?? 0) * snowman.scale + 6)
       );
-      plows.update(dt, width, height, snow, particles, (collected) => {
-        reserveAccumRef.current += collected;
-        if (reserveAccumRef.current >= 2) {
-          const add = Math.floor(reserveAccumRef.current);
-          reserveAccumRef.current -= add;
-          setState((prev) => {
-            const next = { ...prev, snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + add) };
-            scheduleSave(next);
-            return next;
-          });
-        }
-      }, canMoveSnow);
+      plows.update(dt, width, height, snow, particles, (collected) => { reserveMass += collected; }, canMoveSnow);
+      if (reserveMass > 0) {
+        setState((prev) => {
+          const next = { ...prev, snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + reserveMass / SNOW_PER_RESERVE) };
+          scheduleSave(next);
+          return next;
+        });
+      }
 
       physics.syncSnowmen(curState.snowmen.map((snowman) => {
         const x = snowman.xRatio * width;
@@ -271,7 +277,8 @@ export const App: React.FC = () => {
         scene.getChimneys(),
         snow,
         particles,
-        curState.settings.backgroundOpacity > 0
+        curState.settings.backgroundOpacity > 0,
+        precipitation
       );
       particles.update(dt, curState.settings.windStrength);
 
@@ -297,10 +304,11 @@ export const App: React.FC = () => {
         curState.settings.customWallpaperOpacity
       );
       const sceneryOpacity = curState.settings.backgroundOpacity;
+      snow.drawFlakes(ctx, theme, 0);
       living.drawRailTraffic(ctx, width, height, scene.sceneryAlpha(sceneryOpacity));
-      scene.drawForeground(ctx, sceneryOpacity, theme);
-      snow.drawFlakes(ctx, theme, false);
-      if (curState.settings.lowPowerMode) snow.drawFlakes(ctx, theme, true);
+      scene.drawForeground(ctx, sceneryOpacity, theme, snow);
+      snow.drawFlakes(ctx, theme, 1);
+      if (curState.settings.lowPowerMode) snow.drawFlakes(ctx, theme, 2);
       snow.draw(ctx, width, height, theme);
       plows.draw(ctx, height, snow, theme, timeSec);
       snowmenSys.drawAll(
@@ -317,7 +325,7 @@ export const App: React.FC = () => {
       living.draw(ctx, height, snow, theme);
       physics.draw(ctx, theme, stackPreviewRef.current, snow);
       particles.draw(ctx);
-      if (!curState.settings.lowPowerMode) snow.drawFlakes(ctx, theme, true);
+      if (!curState.settings.lowPowerMode) snow.drawFlakes(ctx, theme, 2);
 
       ctx.restore();
     };
@@ -369,7 +377,7 @@ export const App: React.FC = () => {
       const overSnowbank = y >= surfaceY - 16;
 
       const shouldCapture = Boolean(
-        isDraggingSomething || (inside && (overUi || overSnowman || overBall || overGift || overPlow || overSnowbank || sceneRef.current?.hitTree(x, y)))
+        isDraggingSomething || (inside && (overUi || overSnowman || overBall || overGift || overPlow || overSnowbank || sceneRef.current?.hitTree(x, y) || sceneRef.current?.hitRoof(x, y)))
       );
       const nextIgnore = !shouldCapture;
       if (nextIgnore !== ignoreMouseRef.current) {
@@ -490,16 +498,25 @@ export const App: React.FC = () => {
         return;
       }
 
+      const roof = sceneRef.current?.hitRoof(x, y);
+      if (roof) {
+        if (sceneRef.current?.roofSnow.release(roof)) soundRef.current?.playSnowPop();
+        return;
+      }
+
       // 5. Scoop a fresh snowball directly from the snowbank!
       const surfaceY = snow.getSurfaceY(x, viewport.height);
       if (y >= surfaceY - 16) {
         setSelectedSnowmanId(null);
-        const scooped = snow.scoopSnow(x, 22, 6);
-        const hasReserve = stateRef.current.snowReserve >= 2;
-        if (scooped > 1.2 || hasReserve) {
-          if (scooped <= 1.2 && hasReserve) {
+        if (physics.getBalls().length >= 14) return;
+        const mass = ballSnowMass(17);
+        const reserve = stateRef.current.snowReserve;
+        const scooped = snow.scoopSnow(x, 22, 6, 8, undefined, mass, Math.max(0, mass - reserve * SNOW_PER_RESERVE));
+        const required = Math.max(0, mass - scooped) / SNOW_PER_RESERVE;
+        if (required <= reserve + 1e-9) {
+          if (required > 0) {
             setState((prev) => {
-              const next = { ...prev, snowReserve: Math.max(0, prev.snowReserve - 2) };
+              const next = { ...prev, snowReserve: Math.max(0, prev.snowReserve - required) };
               scheduleSave(next);
               return next;
             });
@@ -560,7 +577,7 @@ export const App: React.FC = () => {
               preview.snapX,
               viewport.width
             );
-            const newSm = placeSnowman(candidate, stateRef.current.snowmen, viewport.width);
+            const newSm = placeSnowman({ ...candidate, snowMass: baseBall.mass + released.mass }, stateRef.current.snowmen, viewport.width);
             if (!newSm || Math.abs(newSm.xRatio - candidate.xRatio) * viewport.width > 28) {
               showToast('Kardan adam için biraz daha açık bir alan gerekli.');
               return;
@@ -584,7 +601,7 @@ export const App: React.FC = () => {
           const addedRadius = released.radius;
           const target = stateRef.current.snowmen.find((snowman) => snowman.id === targetId);
           if (!target) return;
-          const upgraded = placeSnowman({ ...target, radii: [...target.radii, Math.max(12, addedRadius / target.scale)] },
+          const upgraded = placeSnowman({ ...target, snowMass: (target.snowMass ?? target.radii.reduce((mass, radius) => mass + ballSnowMass(radius), 0)) + released.mass, radii: [...target.radii, Math.max(12, addedRadius / target.scale)] },
             stateRef.current.snowmen, viewport.width, target.xRatio * viewport.width);
           if (!upgraded) return;
           physics.removeBall(released.id);
@@ -641,7 +658,8 @@ export const App: React.FC = () => {
   const handleDeleteSnowman = useCallback(
     (id: string) => {
       const target = stateRef.current.snowmen.find((s) => s.id === id);
-      if (target && snowRef.current && particlesRef.current) {
+      if (!target) return;
+      if (snowRef.current && particlesRef.current) {
         const x = target.xRatio * viewport.width;
         const y = snowRef.current.getSurfaceY(x, viewport.height) - 24;
         particlesRef.current.emit('snow-puff', x, y, 16, ['#FFFFFF', '#E6F2FC']);
@@ -652,7 +670,7 @@ export const App: React.FC = () => {
         const next = {
           ...prev,
           snowmen: prev.snowmen.filter((s) => s.id !== id),
-          snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + 8)
+          snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + (target.snowMass ?? target.radii.reduce((mass, radius) => mass + ballSnowMass(radius), 0)) / SNOW_PER_RESERVE)
         };
         scheduleSave(next);
         return next;

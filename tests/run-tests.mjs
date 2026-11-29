@@ -353,3 +353,65 @@ test('An obstacle appearing on the exit route makes the truck use the opposite e
   assert.equal(truck.bypass, false);
   assert.ok(truck.x > width);
 });
+
+test('Weather blends instead of jumping and heavy snow accumulates faster in both rendering modes', async () => {
+  const { WeatherSystem } = await import('../src/engine/WeatherSystem.ts');
+  const weather = new WeatherSystem();
+  const initial = weather.update(0, 'light').accumulation;
+  const next = weather.update(.1, 'heavy').accumulation;
+  assert.ok(next > initial && next < 1.2);
+  const total = (mode, lowPower) => {
+    const snow = new SnowEngine(720, 600);
+    const model = new WeatherSystem();
+    const before = snow.getSnowMass();
+    for (let i = 0; i < 600; i++) snow.update(.05, 72, 16, lowPower, model.update(.05, mode));
+    return snow.getSnowMass() - before;
+  };
+  assert.ok(total('heavy', false) > total('light', false) * 2);
+  assert.ok(Math.abs(total('windy', false) - total('windy', true)) < 1e-7);
+  const auto = new WeatherSystem();
+  const before = auto.update(0, 'auto').accumulation;
+  const after = auto.update(66, 'auto').accumulation;
+  assert.notEqual(after, before);
+});
+
+test('Ground redistribution conserves mass through smoothing, bounded scoops and resize', () => {
+  const snow = new SnowEngine(1100, 700);
+  snow.addSnowAt(130, 24, 37);
+  const before = snow.getSnowMass();
+  assert.equal(snow.scoopSnow(130, 20, 2, 8, undefined, 6, 9), 0);
+  assert.equal(snow.getSnowMass(), before);
+  const cargo = snow.scoopSnow(130, 22, 12, 8, undefined, 14);
+  assert.equal(cargo, 14);
+  const deposited = snow.depositSnow(340, 22, cargo);
+  snow.resize(400, 700);
+  for (let i = 0; i < 120; i++) snow.update(.03, 0, 0, false);
+  assert.ok(Math.abs(snow.getSnowMass() + cargo - deposited - before) < 1e-7);
+});
+
+test('Roof slides conserve transferred snow and return overflow at saturation', async () => {
+  const { RoofSnow } = await import('../src/engine/RoofSnow.ts');
+  const snow = new SnowEngine(800, 620);
+  const roof = new RoofSnow();
+  roof.layout([{ x: 350, y: 490, width: 35, height: 30 }]);
+  const surface = roof.hit(350, 470);
+  roof.update(12, 1, snow);
+  const mass = surface.mass;
+  const before = snow.getSnowMass();
+  assert.ok(roof.release(surface));
+  const overflow = roof.update(1, 0, snow);
+  assert.ok(Math.abs(snow.getSnowMass() - before + surface.mass + overflow - mass) < 1e-7);
+  assert.equal(roof.slides.length, 0);
+});
+
+test('Rolling ball consumes exactly the increase of its snow mass', () => {
+  const snow = new SnowEngine(800, 620);
+  const physics = new PhysicsWorld(800, 620);
+  const particles = new ParticleSystem();
+  const ball = physics.spawnBall(220, snow.getSurfaceY(220) - 18);
+  const total = snow.getSnowMass() + ball.mass;
+  physics.startDrag(ball, ball.body.position.x, ball.body.position.y);
+  physics.moveDrag(330, snow.getSurfaceY(330) - ball.radius, snow, particles);
+  assert.ok(ball.radius > 18);
+  assert.ok(Math.abs(snow.getSnowMass() + ball.mass - total) < 1e-7);
+});

@@ -1,3 +1,4 @@
+import { WEATHER_LABELS, WEATHER_MODES, type WeatherMode } from '../../shared/weather';
 import React from 'react';
 import type { SnowScapeSettings, SystemRuntimeState, ThemeId } from '../../shared/types';
 import { THEMES, type ThemePalette } from '../themes/themes';
@@ -158,6 +159,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
       </section>
       <section hidden={category !== 'Kar ve Fizik'} aria-label="Kar ve Fizik">
+        <label className="toggle-row">
+          <span>Yağış modu</span>
+          <select className="text-input" style={{ width: 'auto' }} value={settings.weatherMode}
+            onChange={(event) => onChange({ weatherMode: event.target.value as WeatherMode })}>
+            {WEATHER_MODES.map((mode) => <option key={mode} value={mode}>{WEATHER_LABELS[mode]}</option>)}
+          </select>
+        </label>
         <div className="slider-row">
           <div className="slider-head">
             <span>Kar Yoğunluğu</span>

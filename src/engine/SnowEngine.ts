@@ -27,8 +27,12 @@ function snowDrift(x: number, spacing: number, seed: number): number {
 }
 
 export class SnowEngine {
+  private weather = { count: 1, size: 1, speed: 1, wind: 1, accumulation: 1 };
+  private population = 80;
+  private lamps: readonly { x: number; y: number }[] = [];
   private flakes: Snowflake[] = [];
-  private heightMap: Float32Array = new Float32Array(0);
+  private heightMap: Float64Array = new Float64Array(0);
+  private pendingSnow = 0;
   private width = 1280;
   private height = 720;
 
@@ -43,16 +47,22 @@ export class SnowEngine {
     const newCount = Math.ceil(safeW / BUCKET_PX) + 1;
 
     if (this.heightMap.length === 0) {
-      this.heightMap = new Float32Array(newCount);
+      this.heightMap = new Float64Array(newCount);
       for (let i = 0; i < newCount; i++) {
         this.heightMap[i] = BASE_SNOW_FLOOR + snowDrift(i * BUCKET_PX, 215, 2) * 10 + snowDrift(i * BUCKET_PX, 53, 7) * 3;
       }
     } else if (newCount !== this.heightMap.length) {
-      const next = new Float32Array(newCount);
+      const next = new Float64Array(newCount);
       const oldLen = this.heightMap.length;
       for (let i = 0; i < newCount; i++) {
-        const srcIdx = Math.min(oldLen - 1, Math.floor((i / newCount) * oldLen));
-        next[i] = this.heightMap[srcIdx];
+        const from = i * oldLen / newCount;
+        const to = (i + 1) * oldLen / newCount;
+        let mass = 0;
+        for (let j = Math.floor(from); j < Math.min(oldLen, Math.ceil(to)); j++) {
+          mass += Math.max(0, this.heightMap[j] - 8) * Math.max(0, Math.min(j + 1, to) - Math.max(j, from));
+        }
+        next[i] = Math.min(MAX_SNOW_HEIGHT, 8 + mass);
+        this.pendingSnow += mass - (next[i] - 8);
       }
       this.heightMap = next;
     }
@@ -82,6 +92,21 @@ export class SnowEngine {
       depth,
       alpha: [0.23, 0.57, 0.77][depth] * (0.65 + Math.random() * 0.35)
     };
+  }
+
+  public getSnowMass(): number {
+    return this.heightMap.reduce((sum, depth) => sum + Math.max(0, depth - 8), this.pendingSnow);
+  }
+
+  public averageDepth(start: number, end: number, eligible: (x: number) => boolean): number {
+    let sum = 0;
+    let count = 0;
+    for (let x = start + 4; x < end; x += 8) {
+      if (!eligible(x)) continue;
+      sum += this.getHeightAt(x);
+      count++;
+    }
+    return count ? sum / count : 0;
   }
 
   public getHeightAt(x: number): number {
@@ -125,22 +150,25 @@ export class SnowEngine {
   }
 
   public scoopSnow(
-    x: number, spreadPx: number, amount: number, floor = 8, canClear?: (x: number) => boolean
+    x: number, spreadPx: number, amount: number, floor = 8, canClear?: (x: number) => boolean, maxMass = Infinity, minimum = 0
   ): number {
     if (this.heightMap.length === 0 || amount <= 0) return 0;
     const center = Math.floor(x / BUCKET_PX);
     const radiusBuckets = Math.max(1, Math.round(spreadPx / BUCKET_PX));
     let collected = 0;
+    const removals: [number, number][] = [];
 
     for (let offset = -radiusBuckets; offset <= radiusBuckets; offset++) {
       const idx = center + offset;
       if (idx < 0 || idx >= this.heightMap.length || (canClear && !canClear(idx * BUCKET_PX))) continue;
       const falloff = 1 - Math.abs(offset) / (radiusBuckets + 1);
       const available = Math.max(0, this.heightMap[idx] - floor);
-      const take = Math.min(available, amount * falloff);
-      this.heightMap[idx] -= take;
+      const take = Math.min(available, amount * falloff, maxMass - collected);
+      if (take > 0) removals.push([idx, take]);
       collected += take;
     }
+    if (collected < minimum) return 0;
+    for (const [idx, take] of removals) this.heightMap[idx] -= take;
     return collected;
   }
 
@@ -148,11 +176,15 @@ export class SnowEngine {
     dt: number,
     snowDensity: number,
     windStrength: number,
-    lowPowerMode: boolean
+    lowPowerMode: boolean,
+    weather = this.weather,
+    lamps: readonly { x: number; y: number }[] = []
   ): void {
-    const maxFlakes = lowPowerMode
-      ? Math.round((snowDensity / 100) * 110)
-      : Math.round((snowDensity / 100) * 240);
+    this.weather = weather;
+    this.lamps = lamps;
+    const target = snowDensity / 100 * (lowPowerMode ? 105 : 220) * weather.count;
+    this.population += (target - this.population) * (1 - Math.exp(-dt / 2));
+    const maxFlakes = Math.round(this.population);
 
     while (this.flakes.length < maxFlakes) {
       this.flakes.push(this.createFlake(-10 - Math.random() * 80));
@@ -161,45 +193,72 @@ export class SnowEngine {
       this.flakes.length = maxFlakes;
     }
 
-    const windPxPerSec = windStrength * 1.45;
+    const windPxPerSec = windStrength * 1.45 * weather.wind;
     for (let i = 0; i < this.flakes.length; i++) {
       const f = this.flakes[i];
       f.driftPhase += dt * (1.1 + f.depth * 0.35);
       f.x += (windPxPerSec * (0.55 + f.depth * 0.25) + Math.sin(f.driftPhase) * f.driftAmp) * dt;
-      f.y += f.speedY * dt;
+      f.y += f.speedY * weather.speed * dt;
 
       if (f.x < -12) f.x += this.width + 24;
       if (f.x > this.width + 12) f.x -= this.width + 24;
 
       const surfaceY = this.getSurfaceY(f.x);
       if (f.y >= surfaceY) {
-        const drift = 0.66 + snowDrift(f.x, 183, 13) * (0.55 + snowDensity / 100 * 0.72);
-        this.addSnowAt(f.x, 15 + f.depth * 2, (0.11 + f.radius * 0.05) * drift * (0.82 + snowDensity / 135));
+
         this.flakes[i] = this.createFlake(-8);
       }
     }
 
     // Gentle snowbank smoothing diffusion so drifts look soft and organic
     const len = this.heightMap.length;
+    // Precipitation enters the physical layer independently of the visual flake budget.
+    for (let i = 0; i < len; i++) {
+      const drift = .55 + snowDrift(i * BUCKET_PX - windStrength * 2, 145, 13) * .90;
+      const added = dt * snowDensity / 100 * weather.accumulation * drift * .39;
+      this.heightMap[i] = Math.min(MAX_SNOW_HEIGHT, this.heightMap[i] + added);
+    }
     const diffusion = Math.min(0.24, dt * 5);
+    if (this.pendingSnow > 0.000001) {
+      const share = this.pendingSnow / len;
+      for (let i = 0; i < len; i++) {
+        const restored = Math.min(share, MAX_SNOW_HEIGHT - this.heightMap[i]);
+        this.heightMap[i] += restored;
+        this.pendingSnow -= restored;
+      }
+    }
+    const firstFlux = (this.heightMap[1] - this.heightMap[0]) * diffusion;
     let previous = this.heightMap[0];
     for (let i = 1; i < len - 1; i++) {
       const current = this.heightMap[i];
       this.heightMap[i] = current + (previous + this.heightMap[i + 1] - current * 2) * diffusion;
       previous = current;
     }
+    if (len > 1) {
+      this.heightMap[0] += firstFlux;
+      this.heightMap[len - 1] += (previous - this.heightMap[len - 1]) * diffusion;
+    }
   }
 
-  public drawFlakes(ctx: CanvasRenderingContext2D, theme: ThemePalette, foreground: boolean): void {
+  public drawFlakes(ctx: CanvasRenderingContext2D, theme: ThemePalette, layer: 0 | 1 | 2): void {
     ctx.save();
     ctx.fillStyle = theme.flakeTint;
     for (const flake of this.flakes) {
-      if ((flake.depth === 2) !== foreground) continue;
+      if (flake.depth !== layer) continue;
+      const r = flake.radius * this.weather.size;
+      const lit = this.lamps.some(({ x, y }) => Math.abs(flake.x - x) < 24 && flake.y >= y - 12 && flake.y < y + 39);
+      ctx.fillStyle = lit ? '#FFE4AE' : theme.flakeTint;
       ctx.globalAlpha = flake.alpha;
       ctx.beginPath();
-      ctx.ellipse(flake.x, flake.y, flake.radius * (0.67 + Math.sin(flake.driftPhase) * 0.13),
-        flake.radius, -0.3 + Math.sin(flake.driftPhase * 0.6) * 0.25, 0, Math.PI * 2);
+      ctx.ellipse(flake.x, flake.y, r * (0.67 + Math.sin(flake.driftPhase) * 0.13),
+        r, -0.3 + Math.sin(flake.driftPhase * 0.6) * 0.25, 0, Math.PI * 2);
       ctx.fill();
+      if (layer === 2) {
+        ctx.globalAlpha = flake.alpha * .10;
+        ctx.beginPath();
+        ctx.arc(flake.x, flake.y, r * 1.28, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }

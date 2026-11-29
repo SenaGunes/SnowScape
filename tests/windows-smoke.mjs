@@ -141,6 +141,38 @@ async function checkWallpaper(client) {
   console.log('Wallpaper and veil:', JSON.stringify(pixels));
 }
 
+async function checkRoof(client) {
+  const trace = await client.evaluate(`(async () => {
+    const { RoofSnow } = await import('/src/engine/RoofSnow.ts');
+    const update = RoofSnow.prototype.update;
+    let model, terrain;
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    RoofSnow.prototype.update = function (dt, precipitation, snow) {
+      model = this;
+      terrain = snow;
+      return update.call(this, dt, precipitation, snow);
+    };
+    try {
+      await sleep(200);
+      const roof = model.roofs.find((item) => Math.abs(item.x / innerWidth - .173) < .004);
+      const target = roof.x + roof.width * .62;
+      const depth = terrain.getHeightAt(target);
+      const before = roof.mass;
+      document.querySelector('.snowscape-root').dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, button: 0, clientX: roof.x, clientY: roof.y - roof.height * .83
+      }));
+      const after = roof.mass;
+      const moving = model.slides.length === 1;
+      await sleep(1100);
+      return { depth, next: terrain.getHeightAt(target), before, after, moving, landed: model.slides.length === 0 };
+    } finally {
+      RoofSnow.prototype.update = update;
+    }
+  })()`);
+  assert.ok(trace.moving && trace.landed && trace.after < trace.before && trace.next > trace.depth);
+  console.log('Roof interaction:', JSON.stringify(trace));
+}
+
 async function checkTree(client) {
   const result = await client.evaluate(`(async () => {
     const { TreeSnow } = await import('/src/engine/TreeSnow.ts');
@@ -378,6 +410,7 @@ try {
   if (sceneCheck) {
     await checkWallpaper(client);
     await checkTree(client);
+    await checkRoof(client);
     await checkScene(client);
     console.log('Scene follow-up performance:', JSON.stringify(await measure(client)));
     assert.deepEqual(client.errors, []);
@@ -397,6 +430,16 @@ try {
     assert.deepEqual(visible, [category]);
   }
   await client.evaluate("[...document.querySelectorAll('.settings-drawer button')].find(b => b.textContent.trim() === '30 FPS').click(); true");
+  await client.evaluate(`(async () => {
+    const categories = [...document.querySelectorAll('.settings-categories button')];
+    categories.find((button) => button.textContent.trim() === 'Kar ve Fizik').click();
+    await new Promise((resolve) => setTimeout(resolve, 70));
+    const mode = document.querySelector('select');
+    mode.value = 'windy';
+    mode.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  await waitForRenderer(client, "(async()=> (await window.snowscape.loadState()).settings.weatherMode === 'windy')()");
   const measured30 = await measure(client);
   await client.evaluate('window.snowscape.togglePause()');
   const paused = await measure(client);
@@ -427,6 +470,7 @@ try {
   const restored = await client.evaluate('window.snowscape.loadState()');
   assert.equal(restored.snowReserve, 43);
   assert.equal(restored.settings.targetFps, 30);
+  assert.equal(restored.settings.weatherMode, 'windy');
   assert.deepEqual(restored.snowmen, [snowman]);
   assert.deepEqual(restored.giftRewards, giftRewards);
   assert.ok(await client.evaluate("document.querySelector('.snow-reserve-badge').textContent.includes('43')"));
@@ -488,4 +532,3 @@ try {
     process.exitCode ||= 1;
   }
 }
-

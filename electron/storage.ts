@@ -1,3 +1,4 @@
+import { WEATHER_MODES } from '../shared/weather';
 import { sanitizeGiftRewards } from '../shared/giftRewards';
 import { MAX_SNOW_RESERVE } from '../shared/types';
 import fs from 'node:fs';
@@ -27,6 +28,7 @@ function sanitizeSettings(raw: Partial<SnowScapeSettings> | undefined): SnowScap
 
   return {
     theme: validThemes.has(String(s.theme)) ? (s.theme as SnowScapeSettings['theme']) : DEFAULT_SETTINGS.theme,
+    weatherMode: s.weatherMode && WEATHER_MODES.includes(s.weatherMode) ? s.weatherMode : DEFAULT_SETTINGS.weatherMode,
     snowDensity: typeof s.snowDensity === 'number' ? clamp(s.snowDensity, 0, 100) : DEFAULT_SETTINGS.snowDensity,
     windStrength: typeof s.windStrength === 'number' ? clamp(s.windStrength, -50, 50) : DEFAULT_SETTINGS.windStrength,
     plowCount: typeof s.plowCount === 'number' ? clamp(Math.round(s.plowCount), 0, 3) : DEFAULT_SETTINGS.plowCount,
@@ -64,6 +66,7 @@ function sanitizeSnowmen(raw: unknown): SnowmanData[] {
       bottomOffset: clamp(Number(obj.bottomOffset) || 0, 0, 140),
       scale: clamp(Number(obj.scale) || 1, 0.7, 1.45),
       radii,
+      ...(typeof obj.snowMass === 'number' && Number.isFinite(obj.snowMass) && obj.snowMass > 0 ? { snowMass: obj.snowMass } : {}),
       customization: {
         name: typeof c.name === 'string' ? c.name.slice(0, 24) : '',
         hat: c.hat ?? 'none',

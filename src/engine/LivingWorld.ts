@@ -33,6 +33,7 @@ interface DistantTrain {
 }
 
 export class LivingWorld {
+  private footprints: { x: number; age: number }[] = [];
   private critters: Critter[] = [];
   private sleigh: SantaSleigh | null = null;
   private train: DistantTrain | null = null;
@@ -52,7 +53,8 @@ export class LivingWorld {
     chimneys: readonly ChimneyAnchor[],
     snowEngine: SnowEngine,
     particles: ParticleSystem,
-    sceneryVisible: boolean
+    sceneryVisible: boolean,
+    precipitation = 0
   ): void {
     // Always emit cozy chimney smoke even if extra critters are minimal
     this.smokeAccumulator += dt;
@@ -65,11 +67,15 @@ export class LivingWorld {
 
     if (!enabled) {
       this.critters = [];
+      this.footprints = [];
       this.sleigh = null;
       this.train = null;
       this.gifts.clear();
       return;
     }
+
+    for (const step of this.footprints) step.age += dt * (.25 + precipitation * 2.7);
+    while (this.footprints.length && (this.footprints[0].age >= 9 || this.footprints.length > 90)) this.footprints.shift();
 
     // Spawn max 2 cute ground critters periodically
     this.critterCooldown -= dt;
@@ -95,7 +101,11 @@ export class LivingWorld {
       if (c.pauseTimer > 0) {
         c.pauseTimer -= dt;
       } else {
+        const previous = c.x;
         c.x += c.dir * c.speed * dt;
+        if (c.x > 0 && c.x < screenWidth && Math.floor(previous / 12) !== Math.floor(c.x / 12)) {
+          this.footprints.push({ x: c.x, age: 0 });
+        }
         if (Math.random() < dt * 0.14) {
           c.pauseTimer = 1.2 + Math.random() * 1.6;
         }
@@ -179,6 +189,15 @@ export class LivingWorld {
     snowEngine: SnowEngine,
     theme: ThemePalette,
   ): void {
+    ctx.save();
+    ctx.fillStyle = theme.snowShadow;
+    for (const step of this.footprints) {
+      ctx.globalAlpha = .75 * Math.max(0, 1 - step.age / 9);
+      ctx.beginPath();
+      ctx.ellipse(step.x, snowEngine.getSurfaceY(step.x, screenHeight) + 2, 2.5, 1.1, -.26, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
     if (this.sleigh) this.drawSleigh(ctx, this.sleigh);
     for (const gift of this.gifts.boxes) this.drawGift(ctx, gift, theme);
     for (const critter of this.critters) this.drawCritter(ctx, critter, screenHeight, snowEngine);

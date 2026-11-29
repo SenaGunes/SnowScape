@@ -133,3 +133,15 @@ Windows 10 x64 / Electron 33.4.11, 1853 × 1080 çalışma alanı. Testler geçi
 
 - Son sürümde TypeScript denetimi ve 15 motor testi geçti. Paketlenmiş uygulama ve Portable geçici profilde açılış, kapanış, kayıtla yeniden açılış, ödül kartından donatma, gizleme ve duraklatma kontrollerini geçti. Örnek ölçüm paketlenmiş uygulamada 60,4 ve 30,0 FPS, Portable’da 57,9 ve 29,9 FPS oldu.
 - Setup ve Portable arşiv bütünlüğü 7-Zip ile doğrulandı. 7-Zip her iki EXE’de bir arşiv uyarısı raporladı ve bütünlük komutu sıfır koduyla tamamlandı. Kurulum sihirbazı ve Windows 11 bu oturumda çalıştırılmadı.
+
+## 1.5.0 — Aşama 1, dinamik kar ve fizik
+
+- Kaynak başlangıç noktası Git'te `snapshot-v1.4.0` etiketiyle kaydedildi. v1.4.0 Setup ve Portable dosyaları release klasöründe korundu.
+- TypeScript denetimi ve 19 motor testi geçti. Kademeli ve otomatik hava geçişi, yoğun ve hafif yağış farkı, düşük güç ayarından bağımsız fiziksel birikim, boyut değişiminde ve kar topu yuvarlanmasında kütle korunumu, çatı transferi, küreme önceliği, sıra, engelde kurtarma ve çıkış sınandı.
+- Windows 10 x64, Electron 33.4.11 ve 1853 × 1080 çalışma alanında çatıya tıklandı. Çatı karı 23,6’dan 4,7’ye inerken düşüş noktasındaki zemin 26,6’dan 29,2’ye yükseldi. Ağaç sallanınca zemin 26,9’dan 29,3’e yükseldi ve aynı noktada kar topu oluşturuldu.
+- Canlı sahnede iki araç en yoğun bölgeden başlayarak sırayla çalıştı ve karşılıklı ekran kenarlarından çıktı. Sağ örnek bölge 61,1’den 45,8’e inerken toplama yığını 27,5’ten 78,0’a yükseldi.
+- Rüzgârlı kar modu ayarlardan seçildi ve yeniden açılışta korundu. Özel duvar kâğıdı örnek pikseli, üst masaüstü saydamlığı, mevcut kardan adam ve hediye koleksiyonu doğrulandı. Canlı sahnede 59,9 FPS, 30 FPS modunda 30,0 FPS, duraklatmada 0 kare ölçüldü.
+- Eski fizik gibi, yer örtüsü ve yere bırakılan gevşek toplar oturumluk simülasyon durumudur. Ayarlar, kar rezervi ve oluşturulmuş kardan adamlar kayıtlıdır. Kardan adamların şapkalarındaki ve omuzlarındaki ince kar görsel birikimdir.
+
+- Son paketli uygulama ve Portable Windows açılış, kapanış, kayıt geri yükleme ve manuel hava modu doğrulamalarını geçti. Paketli uygulama 59,9 FPS, Portable 54,7 FPS ölçtü. Her iki EXE 7-Zip bütünlük testini sıfır koduyla tamamladı ve birer arşiv uyarısı verdi. NSIS sihirbazı ve Windows 11 çalıştırılmadı.
+- Paketli sahnenin beş saniyelik Windows sayaç örneğinde dört sürecin toplam çalışma kümesi 371,9 MiB, sistem işlemcisine oranlanan CPU kullanımı %10,8 idi. Uygulama süreçlerinin en yoğun GPU motoru ortalamada %39,0 ve tepe değerde %44,8 ölçüldü. Chromium, Canvas ve GPU birleştirme özelliklerini etkin bildirdi. Bu değerler kısa bir örnektir.

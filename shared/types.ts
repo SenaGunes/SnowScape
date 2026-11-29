@@ -1,3 +1,4 @@
+import type { WeatherMode } from './weather';
 import type { GiftReward } from './giftRewards';
 
 export const MAX_SNOW_RESERVE = 99_999;
@@ -26,6 +27,7 @@ export interface SnowmanCustomization {
 export interface SnowmanData {
   id: string;
   xRatio: number; // Normalized 0..1 across screen width
+  snowMass?: number;
   bottomOffset: number; // Offset from bottom ground baseline in px
   scale: number; // 0.7 .. 1.45
   radii: number[]; // [bottom, middle?, head]
@@ -35,6 +37,7 @@ export interface SnowmanData {
 
 export interface SnowScapeSettings {
   theme: ThemeId;
+  weatherMode: WeatherMode;
   snowDensity: number; // 0 .. 100
   windStrength: number; // -50 .. 50
   plowCount: number; // 0 .. 3
@@ -74,6 +77,7 @@ export interface SystemRuntimeState {
 
 export const DEFAULT_SETTINGS: SnowScapeSettings = {
   theme: 'pastel-morning',
+  weatherMode: 'auto',
   snowDensity: 55,
   windStrength: 10,
   plowCount: 2,

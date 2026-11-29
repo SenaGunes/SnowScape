@@ -25,6 +25,11 @@ export interface SnowmanBounds {
 }
 
 export class SnowmanSystem {
+  private coating = 0;
+  public setSnowfall(dt: number, precipitation: number): void {
+    this.coating = Math.min(1, this.coating + dt * precipitation * .019);
+  }
+
   private anims = new Map<string, SnowmanRuntimeAnim>();
 
   private getAnim(id: string): SnowmanRuntimeAnim {
@@ -264,6 +269,24 @@ export class SnowmanSystem {
 
     // Draw hat
     this.drawHat(ctx, sm.customization.hat, sm.customization.outfitColor, headY, headR, theme);
+
+    if (timeSec > 0 && this.coating > .02) {
+      ctx.save();
+      ctx.globalAlpha *= this.coating * .77;
+      ctx.fillStyle = theme.snowHighlight;
+      for (const offset of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(offset * torsoR * .62, torsoY - torsoR * .58, torsoR * .23, 1.8 * sm.scale,
+          offset * .48, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (sm.customization.hat !== 'none') {
+        ctx.beginPath();
+        ctx.ellipse(0, headY - headR * 1.59, headR * .33, 1.6 * sm.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // Draw held accessory (broom, cocoa, flower, gift)
     this.drawAccessory(ctx, sm.customization.accessory, torsoY, torsoR, waveAngle, theme, sm.scale);

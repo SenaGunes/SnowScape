@@ -1,3 +1,5 @@
+import { RoofSnow, type SnowRoof } from './RoofSnow';
+import type { SnowEngine } from './SnowEngine';
 import { TreeSnow, landscapeBand, type WinterTree } from './TreeSnow';
 import type { ThemePalette } from '../themes/themes';
 import { groundShadow, railY } from './winterArt';
@@ -40,6 +42,9 @@ export class SceneRenderer {
   private wallpaperUrl: string | null = null;
   private key = '';
   private treeStamps = new Map<number, HTMLCanvasElement>();
+  public readonly roofSnow = new RoofSnow();
+  public lamps: { x: number; y: number }[] = [];
+  private roofGeometry: Omit<SnowRoof, 'mass'>[] = [];
   private chimneys: ChimneyAnchor[] = [];
   private enabled = false;
   public readonly treeSnow = new TreeSnow();
@@ -237,6 +242,7 @@ export class SceneRenderer {
       ctx.stroke();
     }
     ctx.restore();
+    if (kind !== 'station') this.roofGeometry.push({ x, y: y - wall * scale, width: roof * scale, height: rise * scale });
     if (kind !== 'station') this.chimneys.push({ x: x + chimneyX * scale, y: y + chimneyTop * scale });
   }
 
@@ -321,6 +327,8 @@ export class SceneRenderer {
 
   private rebuild(w: number, h: number, theme: ThemePalette): void {
     this.chimneys = [];
+    this.lamps = [];
+    this.roofGeometry = [];
     this.treeStamps.clear();
     const unit = landscapeBand(h);
     this.layerTop = Math.max(0, Math.floor(h - unit * 1.13 - 15));
@@ -378,7 +386,13 @@ export class SceneRenderer {
     }
     for (const [x, depth] of [[.211,.24],[.299,.142],[.493,.179],[.549,.422],[.742,.329],[.832,.266]]) {
       this.drawLamp(near, w * x, h - unit * depth, houseScale * .88);
+      this.lamps.push({ x: w * x, y: h - unit * depth - 18 * houseScale * .88 });
     }
+    this.roofSnow.layout(this.roofGeometry);
+  }
+
+  public hitRoof(x: number, y: number) {
+    return this.enabled ? this.roofSnow.hit(x, y) : undefined;
   }
 
   public draw(ctx: CanvasRenderingContext2D, w: number, h: number, theme: ThemePalette, opacity: number, wallpaperOpacity: number): void {
@@ -427,11 +441,29 @@ export class SceneRenderer {
     ctx.restore();
   }
 
-  public drawForeground(ctx: CanvasRenderingContext2D, opacity: number, theme: ThemePalette): void {
+  public drawForeground(ctx: CanvasRenderingContext2D, opacity: number, theme: ThemePalette, snow: SnowEngine): void {
     if (!this.enabled) return;
     ctx.save();
     ctx.globalAlpha = this.sceneryAlpha(opacity);
     ctx.drawImage(this.foreground, 0, this.layerTop);
+    for (const roof of this.roofSnow.roofs) {
+      if (roof.mass < 2) continue;
+      ctx.strokeStyle = theme.snowHighlight;
+      ctx.lineWidth = .7 + roof.mass * .026;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(roof.x - roof.width * .86, roof.y - roof.height * .08);
+      ctx.quadraticCurveTo(roof.x - roof.width * .36, roof.y - roof.height * .65, roof.x, roof.y - roof.height);
+      ctx.quadraticCurveTo(roof.x + roof.width * .42, roof.y - roof.height * .59, roof.x + roof.width * .86, roof.y - roof.height * .08);
+      ctx.stroke();
+    }
+    for (const slide of this.roofSnow.slides) {
+      const y = slide.y + (snow.getSurfaceY(slide.x) - slide.y) * slide.progress ** 1.8;
+      ctx.fillStyle = theme.snowHighlight;
+      ctx.beginPath();
+      ctx.ellipse(slide.x, y, Math.min(10, 3 + slide.mass * .055), 3, .17, 0, Math.PI * 2);
+      ctx.fill();
+    }
     this.drawTrees(ctx, theme, 'middle');
     this.drawTrees(ctx, theme, 'front');
     for (const { tree, time, duration, ground, mass } of this.treeSnow.getFallingSnow()) {
