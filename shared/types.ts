@@ -2,6 +2,7 @@ import type { WeatherMode } from './weather';
 import type { GiftReward } from './giftRewards';
 import type { OrnamentCollection } from './ornaments';
 import type { WinterCollection } from './winterCollection';
+import type { PerformanceProfile } from './performance';
 
 export const MAX_SNOW_RESERVE = 99_999;
 
@@ -47,6 +48,8 @@ export interface SnowScapeSettings {
   windStrength: number; // -50 .. 50
   plowCount: number; // 0 .. 3
   targetFps: 30 | 60;
+  performanceProfile?: PerformanceProfile;
+  pauseOnFullscreen?: boolean;
   livingWorldEnabled: boolean;
   soundEnabled: boolean;
   pointerSnowEnabled: boolean;
@@ -82,6 +85,7 @@ export interface DisplayMetrics {
 export interface SystemRuntimeState {
   paused: boolean;
   hidden: boolean;
+  systemPaused?: boolean;
 }
 
 export const DEFAULT_SETTINGS: SnowScapeSettings = {

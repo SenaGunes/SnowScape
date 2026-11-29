@@ -1,5 +1,41 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.9.0 — Aşama 4
+
+Windows 10 x64 (19045), Electron 33.4.11, yerel çalışma alanı 1853 × 1080 ve %100 DPI. Tip denetimi, derleme ve 30 motor testi geçti. v1.8.3 karşılaştırması aynı makinede, ön planda ve geçici profille yapıldı.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Motor | Sabit fizik adımında 30 ve 60 FPS aynı yuvarlanma ve kar toplama sonucunu verdi. Profiller aynı yağışta aynı kar kütlesini üretti. Parçacık havuzu ve bütçesi doygunluk testini geçti. Hediye, kızak, engel, kar kütlesi ve kar birikimi regresyonları geçti. |
+| Canlı sahne | İki araç sırayla çalıştı. Yoğun kar bölgesi yaklaşık 61,2’den 41,3 piksele indi ve toplama yığını 78 piksele çıktı. Hediye açma, 12 süs, beş koleksiyon seçimi, hayvan pozları, kar topu silme, şapka karını zemine aktarma ve özel duvar kâğıdı doğrulandı. |
+| Yerleşim | 1366 × 768, 1600 × 900, 1920 × 1080, 2560 × 1440 ve 3840 × 2160 ile %125 ve %150 DPI eşdeğerleri Chromium’da emüle edildi. Ayar paneli ve kontrol çubuğu görünüm içinde kaldı. Kişiselleştirme paneli 640 × 360’ta da kaydırılabildi. |
+| Windows yaşam döngüsü | Yerel imleç testi boş gökyüzünü alttaki uygulamaya, görev çubuğunu Explorer’a, kontrol çubuğunu SnowScape’e yönlendirdi. Kenarlıksız bir tam ekran WinForms penceresi sahneyi otomatik duraklattı ve pencere kapatılınca sahne geri geldi. İkinci örnek ilk örneğe yönlendi. |
+| Kayıt ve çıkış | Paketli çalıştırıcıda eski kardan adam ve ayarlar yeniden açılışta yüklendi. Ana JSON dosyası kesildiğinde otomatik oluşturulan önceki yedek okundu, bozuk özgün dosya korundu. İşlem zorla kapatıldıktan sonra son diske yazılan kayıt açıldı. Normal çıkışta test örneğinin izlenen Electron süreçleri sona erdi. Gizli ve duraklatılmış sahnede sıfır kare çizildi. |
+
+Son paketli uygulamanın ayrı profil ölçümü Düşük 30,0 FPS (p95 33,7 ms), Dengeli 59,5 FPS (p95 17,3 ms) ve Yüksek 59,8 FPS (p95 17,5 ms) verdi. Canlı geliştirme sahnesinde aktif küreme 60,0 FPS (p95 17,3 ms) verdi.
+
+Üç dakikalık kesintisiz Dengeli profili ölçümünde dört sürecin toplam çalışma kümesi 434,9 MiB’tan 411,3 MiB’a indi. CPU %16,4’ten %13,0’a, en yoğun GPU motoru ortalaması %42,9’dan %39,5’e değişti. Son örnekte 60,1 FPS (p95 17,1 ms) ölçüldü. Bu örnek uzun süreli bellek artışını tek başına dışlamaz.
+
+### Aynı makinede Portable karşılaştırması
+
+| Ölçüm | 1.8.3 | 1.9.0 Dengeli |
+| --- | ---: | ---: |
+| Kararlı sahne FPS aralığı | 59,9–60,0 | 59,8–59,9 |
+| p95 kare aralığı | 18,3–18,6 ms | 16,9 ms |
+| Süreçlerin toplam CPU kullanımı | %10,7 | %10,9 |
+| En yoğun GPU motoru ortalaması | %41,1 | %36,3 |
+| En yoğun GPU motoru tepe değeri | %43,2 | %38,2 |
+| Toplam çalışma kümesi | 377,3 MiB | 377,9 MiB |
+
+Kare örnekleri 2,2 saniye, kaynak örnekleri 5 saniye sürdü. CPU, toplam sistem kapasitesinin yüzdesidir. RAM, dört Electron sürecinin toplam çalışma kümesidir. GPU yüzdesi, bu süreçlerdeki en yoğun Windows GPU motoruna aittir.
+
+### Paket doğrulaması ve kapsam sınırları
+
+- Windows x64 Setup ve Portable için 7-Zip içerik kontrolü sıfır çıkış kodu verdi. İki dosyada da gömülü arşiv sonrasında ek veri uyarısı görüldü. SHA-256 değerleri `release/SHA256SUMS.txt` dosyasında.
+- Setup sihirbazı açıldı. Setup, Portable ve paket içindeki uygulamanın Windows simgeleri 32 piksel SnowScape simgesiyle eşleşti. Portable açılış, duraklatma, gizleme, çıkış ve kayıtla yeniden açma testlerini geçti. Çalıştırıcılar imzasız.
+- Dağıtımda uygulama lisansı, üçüncü taraf bildirimleri ve Electron/Chromium lisansları var. Uygulama arşivinde geliştirme bağımlılıkları, test dosyaları, hata ayıklama günlükleri ve kaynak haritaları bulunmadı.
+- Bu Windows kurulumunda mevcut bir SnowScape kurulumu vardı ve izole bir Windows ortamı kullanılamadı. Bu nedenle tam Setup kurulumu, sürüm güncellemesi ve kaldırma denenmedi. Windows 11, fiziksel yüksek DPI veya çoklu monitör, özel tam ekran oyunlar ve gerçek uyku/uyanma bu koşuda doğrulanmadı.
+
 ## 1.8.3 — Kar küreme araçları
 
 Windows 10 x64 ve Electron 33.4.11 ile doğrulandı. TypeScript denetimi ve 28 motor testi geçti.

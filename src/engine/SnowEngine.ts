@@ -40,6 +40,7 @@ export class SnowEngine {
   private pendingSnow = 0;
   private width = 1280;
   private height = 720;
+  private bankPaint?: { theme: ThemePalette; height: number; pixelHeight: number; gradient: CanvasGradient };
 
   constructor(width: number, height: number) {
     this.resize(width, height);
@@ -96,20 +97,20 @@ export class SnowEngine {
     }
   }
 
-  private createFlake(startY = -12): Snowflake {
+  private createFlake(startY = -12, existing?: Snowflake): Snowflake {
     const depth = (Math.random() < 0.25 ? 2 : Math.random() < 0.55 ? 1 : 0) as 0 | 1 | 2;
     const radius = depth === 2 ? 3.4 + Math.random() * 2.1 : depth === 1 ? 2.1 + Math.random() * 1.4 : 1.2 + Math.random() * 1.1;
     const speedY = depth === 2 ? 48 + Math.random() * 28 : depth === 1 ? 30 + Math.random() * 20 : 18 + Math.random() * 14;
-    return {
-      x: Math.random() * this.width,
-      y: startY,
-      radius,
-      speedY,
-      driftPhase: Math.random() * Math.PI * 2,
-      driftAmp: 8 + Math.random() * 18,
-      depth,
-      alpha: [0.23, 0.57, 0.77][depth] * (0.65 + Math.random() * 0.35)
-    };
+    const flake = existing ?? {} as Snowflake;
+    flake.x = Math.random() * this.width;
+    flake.y = startY;
+    flake.radius = radius;
+    flake.speedY = speedY;
+    flake.driftPhase = Math.random() * Math.PI * 2;
+    flake.driftAmp = 8 + Math.random() * 18;
+    flake.depth = depth;
+    flake.alpha = (depth === 2 ? .77 : depth === 1 ? .57 : .23) * (.65 + Math.random() * .35);
+    return flake;
   }
 
   public getSnowMass(): number {
@@ -209,11 +210,12 @@ export class SnowEngine {
     lowPowerMode: boolean,
     weather = this.weather,
     lamps: readonly { x: number; y: number }[] = [],
-    wake?: { x: number; y: number; dx: number; dy: number }
+    wake?: { x: number; y: number; dx: number; dy: number },
+    flakeBudget = lowPowerMode ? 105 : 220
   ): void {
     this.weather = weather;
     this.lamps = lamps;
-    const target = snowDensity / 100 * (lowPowerMode ? 105 : 220) * weather.count;
+    const target = Math.min(380, snowDensity / 100 * flakeBudget * weather.count);
     this.population += (target - this.population) * (1 - Math.exp(-dt / 2));
     const maxFlakes = Math.round(this.population);
 
@@ -244,10 +246,8 @@ export class SnowEngine {
       if (f.x < -12) f.x += this.width + 24;
       if (f.x > this.width + 12) f.x -= this.width + 24;
 
-      const surfaceY = this.getSurfaceY(f.x);
-      if (f.y >= surfaceY) {
-
-        this.flakes[i] = this.createFlake(-8);
+      if (f.y >= this.height - 80 && f.y >= this.getSurfaceY(f.x)) {
+        this.createFlake(-8, f);
       }
     }
 
@@ -292,20 +292,25 @@ export class SnowEngine {
     }
   }
 
-  public drawFlakes(ctx: CanvasRenderingContext2D, theme: ThemePalette, layer: 0 | 1 | 2): void {
+  public drawFlakes(ctx: CanvasRenderingContext2D, theme: ThemePalette, layer: 0 | 1 | 2, halo = true): void {
     ctx.save();
     ctx.fillStyle = theme.flakeTint;
+    let previousLit = false;
     for (const flake of this.flakes) {
-      if (flake.depth !== layer) continue;
+      if (flake.depth !== layer || flake.y < -8 || flake.x < -8 || flake.x > this.width + 8) continue;
       const r = flake.radius * this.weather.size;
-      const lit = this.lamps.some(({ x, y }) => Math.abs(flake.x - x) < 24 && flake.y >= y - 12 && flake.y < y + 39);
-      ctx.fillStyle = lit ? '#FFE4AE' : theme.flakeTint;
+      const lit = flake.y > this.height * .55 &&
+        this.lamps.some(({ x, y }) => Math.abs(flake.x - x) < 24 && flake.y >= y - 12 && flake.y < y + 39);
+      if (lit !== previousLit) {
+        ctx.fillStyle = lit ? '#FFE4AE' : theme.flakeTint;
+        previousLit = lit;
+      }
       ctx.globalAlpha = flake.alpha;
       ctx.beginPath();
       ctx.ellipse(flake.x, flake.y, r * (0.67 + Math.sin(flake.driftPhase) * 0.13),
         r, -0.3 + Math.sin(flake.driftPhase * 0.6) * 0.25, 0, Math.PI * 2);
       ctx.fill();
-      if (layer === 2) {
+      if (layer === 2 && halo) {
         ctx.globalAlpha = flake.alpha * .10;
         ctx.beginPath();
         ctx.arc(flake.x, flake.y, r * 1.28, 0, Math.PI * 2);
@@ -345,12 +350,16 @@ export class SnowEngine {
     ctx.lineTo(width, height);
     ctx.closePath();
 
-    const grad = ctx.createLinearGradient(0, height - MAX_SNOW_HEIGHT, 0, height);
-    grad.addColorStop(0, theme.snowHighlight);
-    grad.addColorStop(0.47, theme.snowFill);
-    grad.addColorStop(0.76, theme.snowFill);
-    grad.addColorStop(1, theme.snowShadow);
-    ctx.fillStyle = grad;
+    const pixelHeight = ctx.canvas.height;
+    if (this.bankPaint?.theme !== theme || this.bankPaint.height !== height || this.bankPaint.pixelHeight !== pixelHeight) {
+      const gradient = ctx.createLinearGradient(0, height - MAX_SNOW_HEIGHT, 0, height);
+      gradient.addColorStop(0, theme.snowHighlight);
+      gradient.addColorStop(0.47, theme.snowFill);
+      gradient.addColorStop(0.76, theme.snowFill);
+      gradient.addColorStop(1, theme.snowShadow);
+      this.bankPaint = { theme, height, pixelHeight, gradient };
+    }
+    ctx.fillStyle = this.bankPaint.gradient;
     ctx.fill();
 
     // Keep the ridge shading attached to the height map as snow is moved.

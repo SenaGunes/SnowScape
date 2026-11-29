@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -18,6 +18,8 @@ const allAnimals = env.SNOWSCAPE_QA_ALL_ANIMALS === '1';
 const sceneCheck = env.SNOWSCAPE_QA_LIVING === '1';
 const celebrationCheck = sceneCheck || env.SNOWSCAPE_QA_CELEBRATION === '1';
 const panelCheck = celebrationCheck || env.SNOWSCAPE_QA_PANEL === '1';
+const releaseCheck = env.SNOWSCAPE_QA_RELEASE === '1';
+const soakSeconds = Number(env.SNOWSCAPE_QA_SOAK_SECONDS || 0);
 if (celebrationCheck) {
   assert.equal(process.argv[2], undefined, 'The scene checks need the Vite renderer and the local Electron executable');
   env.VITE_DEV_SERVER_URL = 'http://127.0.0.1:5173';
@@ -83,6 +85,13 @@ async function connect(url, renderer = true) {
 }
 
 async function quit(client) {
+  let pids = [];
+  if (releaseCheck) {
+    const info = await fetch('http://127.0.0.1:' + port + '/json/version').then(response => response.json());
+    const browser = await connect(info.webSocketDebuggerUrl, false);
+    pids = (await browser.send('SystemInfo.getProcessInfo')).processInfo.map(({ id }) => Number(id));
+    browser.close();
+  }
   await client.evaluate('setTimeout(() => window.snowscape.quitApp(), 50); true');
   let pageGone = false;
   for (let i = 0; i < 120; i++) {
@@ -97,6 +106,14 @@ async function quit(client) {
     assert.equal(code, 0);
   } else {
     assert.equal(child.exitCode, 0);
+  }
+  if (pids.length) {
+    const stillAlive = () => pids.filter((pid) => {
+      try { process.kill(pid, 0); return true; }
+      catch (error) { return error.code !== 'ESRCH'; }
+    });
+    for (let attempt = 0; attempt < 25 && stillAlive().length; attempt++) await delay(100);
+    assert.deepEqual(stillAlive(), [], 'No Electron process from the closed instance should remain');
   }
 }
 
@@ -144,6 +161,29 @@ async function measureResources() {
     }
   }
   console.log('Windows resource sample:', JSON.stringify(result));
+  return result;
+}
+
+async function checkFullscreen(client) {
+  const foreground = spawn('powershell.exe', ['-NoProfile', '-Command', `
+Add-Type -AssemblyName System.Windows.Forms
+$form = New-Object Windows.Forms.Form
+$form.FormBorderStyle = 'None'
+$form.StartPosition = 'Manual'
+$form.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$form.TopMost = $true
+$form.Add_Shown({ $form.Activate(); Write-Output 'shown' })
+$form.ShowDialog() | Out-Null
+`], { windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    await waitForRenderer(client, '(async()=> (await window.snowscape.getRuntimeState()).systemPaused === true)()');
+    assert.equal((await measure(client)).frames, 0);
+    console.log('Fullscreen foreground pauses renderer and hides overlay');
+  } finally {
+    if (foreground.exitCode === null) foreground.kill();
+  }
+  await waitForRenderer(client, '(async()=> (await window.snowscape.getRuntimeState()).systemPaused === false)()');
+  assert.ok((await measure(client)).frames > 25);
 }
 
 async function checkNativePointer(client, metrics) {
@@ -678,7 +718,6 @@ try {
     for (let sample = 0; sample < 2; sample++) {
       console.log('Steady visible scene:', JSON.stringify(await measure(client)));
     }
-    await client.evaluate('window.snowscape.setAlwaysOnTop(false)');
   }
   if (env.SNOWSCAPE_QA_RESOURCES === '1') await measureResources();
   if (env.SNOWSCAPE_QA_NATIVE === '1') await checkNativePointer(client, metrics);
@@ -703,7 +742,49 @@ try {
     await waitForRenderer(client, `document.querySelector('.settings-drawer section:not([hidden])')
       ?.getAttribute('aria-label') === ${JSON.stringify(category)}`);
   }
-  await client.evaluate("[...document.querySelectorAll('.settings-drawer button')].find(b => b.textContent.trim() === '30 FPS').click(); true");
+  const selectProfile = (label) => client.evaluate(`[...document.querySelectorAll('.settings-drawer button')]
+    .find(b => b.textContent.trim() === ${JSON.stringify(label)}).click(); true`);
+  const modernProfiles = await client.evaluate("Boolean(document.querySelector('[aria-label=\"Performans profili\"]'))");
+  if (releaseCheck) {
+    assert.equal(modernProfiles, true);
+    await client.evaluate('window.snowscape.setAlwaysOnTop(true)');
+    for (const [label, id] of [['Düşük','low'], ['Dengeli','balanced'], ['Yüksek','high']]) {
+      await selectProfile(label);
+      await waitForRenderer(client, `(async()=> (await window.snowscape.loadState()).settings.performanceProfile === '${id}')()`);
+      await delay(320);
+      const result = await measure(client);
+      assert.ok(result.fps > (id === 'low' ? 24 : 45) && result.fps <= (id === 'low' ? 33 : 65));
+      console.log('Profile ' + id + ':', JSON.stringify(result));
+    }
+    await client.evaluate("[...document.querySelectorAll('label')].find(el => el.textContent.includes('Tam ekranda')).querySelector('input').click()");
+    await waitForRenderer(client, '(async()=> (await window.snowscape.loadState()).settings.pauseOnFullscreen === true)()');
+    await checkFullscreen(client);
+    await client.evaluate("[...document.querySelectorAll('label')].find(el => el.textContent.includes('Tam ekranda')).querySelector('input').click()");
+    await selectProfile('Dengeli');
+    for (const [width, height, scale] of [[1366,768,1], [1600,900,1], [1920,1080,1], [2560,1440,1], [3840,2160,1], [1536,864,1.25], [1280,720,1.5]]) {
+      await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+      await waitForRenderer(client, `document.querySelector('.snowscape-canvas').width === ${Math.floor(width * scale)}`);
+      assert.equal(await client.evaluate(`['.floating-dock','.settings-drawer'].every(selector => {
+        const {left, right, top, bottom} = document.querySelector(selector).getBoundingClientRect();
+        return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
+      })`), true);
+      console.log('Viewport:', width, height, scale);
+    }
+    await client.send('Emulation.clearDeviceMetricsOverride');
+    await client.evaluate("window.dispatchEvent(new Event('resize'))");
+    const duplicate = spawn(executable, [...electronArgs, '--user-data-dir=' + profile], { env, stdio: 'ignore' });
+    const [duplicateCode] = await Promise.race([once(duplicate, 'exit'), delay(15000, [-1], { ref: false })]);
+    if (duplicateCode === -1) duplicate.kill();
+    assert.equal(duplicateCode, 0);
+    console.log('Second instance handed off to the original process');
+    if (soakSeconds > 0) {
+      const start = await measureResources();
+      await delay(soakSeconds * 1000);
+      const end = await measureResources();
+      console.log('Soak:', JSON.stringify({ seconds: soakSeconds, start, end, frames: await measure(client) }));
+    }
+  }
+  await selectProfile(modernProfiles ? 'Düşük' : '30 FPS');
   await client.evaluate(`(async () => {
     const categories = [...document.querySelectorAll('.settings-categories button')];
     categories.find((button) => button.textContent.trim() === 'Kar ve Fizik').click();
@@ -720,6 +801,7 @@ try {
   assert.equal(paused.frames, 0);
   await client.evaluate('window.snowscape.togglePause()');
   assert.equal((await client.evaluate('window.snowscape.toggleHide()')).hidden, true);
+  assert.equal((await measure(client)).frames, 0);
   assert.equal((await client.evaluate('window.snowscape.toggleHide()')).hidden, false);
   const active = await client.evaluate('window.snowscape.loadState()');
   const giftRewards = sceneCheck ? active.giftRewards : ['lantern'];
@@ -1042,6 +1124,39 @@ try {
   }
   assert.deepEqual(client.errors, []);
   await quit(client);
+  if (releaseCheck) {
+    const savedFile = join(profile, 'snowscape-state.json');
+    const backupFile = savedFile + '.bak';
+    const snapshot = await readFile(savedFile, 'utf8');
+    client = await launch();
+    await waitForRenderer(client, "Boolean(document.querySelector('.snowscape-canvas'))");
+    await client.evaluate(`window.snowscape.saveState(${JSON.stringify({ ...JSON.parse(snapshot), snowReserve: 61 })})`);
+    await quit(client);
+    assert.equal(await readFile(backupFile, 'utf8'), snapshot);
+    await writeFile(savedFile, '{"settings":');
+    client = await launch();
+    await waitForRenderer(client, "Boolean(document.querySelector('.snowscape-canvas'))");
+    const recovered = await client.evaluate('window.snowscape.loadState()');
+    assert.deepEqual(recovered.snowmen, JSON.parse(snapshot).snowmen);
+    assert.deepEqual(recovered.winterCollection, JSON.parse(snapshot).winterCollection);
+    await client.evaluate(`window.snowscape.saveState(${JSON.stringify(recovered)})`);
+    await quit(client);
+    assert.ok((await readdir(profile)).some(name => name.startsWith('snowscape-state.json.corrupt-')));
+    client = await launch();
+    await waitForRenderer(client, "Boolean(document.querySelector('.snowscape-canvas'))");
+    await client.evaluate(`window.snowscape.saveState(${JSON.stringify({ ...recovered, snowReserve: 68 })})`);
+    await delay(450);
+    const killed = once(child, 'exit');
+    assert.equal(child.kill('SIGKILL'), true);
+    const [killCode, killSignal] = await killed;
+    assert.ok(killSignal === 'SIGKILL' || killCode !== 0);
+    client.close();
+    client = await launch();
+    await waitForRenderer(client, "Boolean(document.querySelector('.snowscape-canvas'))");
+    assert.equal(await client.evaluate('(async()=> (await window.snowscape.loadState()).snowReserve)()'), 68);
+    await quit(client);
+    console.log('Corrupt primary recovered from backup and preserved; abrupt exit retained the last flushed state');
+  }
   console.log(JSON.stringify({ metrics, devicePixelRatio: view[2], measured60, measured30, paused,
     restoredSnowman: restored.snowmen[0].id, previews }, null, 2));
 } finally {

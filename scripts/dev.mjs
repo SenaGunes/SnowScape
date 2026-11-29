@@ -44,6 +44,11 @@ async function main() {
   await new Promise((resolve, reject) => {
     tsc.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`tsc exited with ${code}`))));
   });
+  const probe = spawnNodeScript('scripts/build-fullscreen.mjs', []);
+  await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`fullscreen probe build exited with ${code}`))));
+  });
 
   console.log('[SnowScape] Vite geliştirme sunucusu başlatılıyor...');
   const viteProc = spawnNodeScript('node_modules/vite/bin/vite.js', ['--port', String(VITE_PORT)]);

@@ -1,4 +1,5 @@
 import { WEATHER_MODES } from '../shared/weather';
+import { PERFORMANCE_PROFILES, resolvePerformanceProfile } from '../shared/performance';
 import { sanitizeGiftRewards } from '../shared/giftRewards';
 import { sanitizeOrnaments } from '../shared/ornaments';
 import { sanitizeSnowmanRewards, sanitizeWinterCollection } from '../shared/winterCollection';
@@ -15,11 +16,12 @@ import {
 } from '../shared/types';
 
 function clamp(n: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, n));
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : min;
 }
 
 function sanitizeSettings(raw: Partial<SnowScapeSettings> | undefined): SnowScapeSettings {
   const s = raw ?? {};
+  const performanceProfile = resolvePerformanceProfile(s);
   const validThemes = new Set([
     'pastel-morning',
     'powder-sunset',
@@ -34,7 +36,9 @@ function sanitizeSettings(raw: Partial<SnowScapeSettings> | undefined): SnowScap
     snowDensity: typeof s.snowDensity === 'number' ? clamp(s.snowDensity, 0, 100) : DEFAULT_SETTINGS.snowDensity,
     windStrength: typeof s.windStrength === 'number' ? clamp(s.windStrength, -50, 50) : DEFAULT_SETTINGS.windStrength,
     plowCount: typeof s.plowCount === 'number' ? clamp(Math.round(s.plowCount), 0, 3) : DEFAULT_SETTINGS.plowCount,
-    targetFps: s.targetFps === 30 ? 30 : 60,
+    targetFps: PERFORMANCE_PROFILES[performanceProfile].fps,
+    performanceProfile,
+    pauseOnFullscreen: s.pauseOnFullscreen === true,
     livingWorldEnabled:
       typeof s.livingWorldEnabled === 'boolean' ? s.livingWorldEnabled : DEFAULT_SETTINGS.livingWorldEnabled,
     soundEnabled: typeof s.soundEnabled === 'boolean' ? s.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
@@ -45,7 +49,7 @@ function sanitizeSettings(raw: Partial<SnowScapeSettings> | undefined): SnowScap
       typeof s.backgroundOpacity === 'number' ? clamp(s.backgroundOpacity, 0, 1) : DEFAULT_SETTINGS.backgroundOpacity,
     alwaysOnTop: typeof s.alwaysOnTop === 'boolean' ? s.alwaysOnTop : DEFAULT_SETTINGS.alwaysOnTop,
     autoStart: typeof s.autoStart === 'boolean' ? s.autoStart : DEFAULT_SETTINGS.autoStart,
-    lowPowerMode: typeof s.lowPowerMode === 'boolean' ? s.lowPowerMode : DEFAULT_SETTINGS.lowPowerMode,
+    lowPowerMode: performanceProfile === 'low',
     customWallpaperUrl: typeof s.customWallpaperUrl === 'string' ? s.customWallpaperUrl : null,
     customWallpaperPath: typeof s.customWallpaperPath === 'string' ? s.customWallpaperPath : null,
     customWallpaperOpacity:
@@ -92,21 +96,19 @@ export function getStateFilePath(): string {
   return path.join(app.getPath('userData'), 'snowscape-state.json');
 }
 
-export function loadPersistedState(): SnowScapeState {
-  const filePath = getStateFilePath();
+function readSnapshot(filePath: string): { raw: string; state: SnowScapeState } | null {
   try {
-    if (!fs.existsSync(filePath)) {
-      return structuredClone(DEFAULT_STATE);
-    }
-    const rawText = fs.readFileSync(filePath, 'utf-8');
-    const parsed = JSON.parse(rawText) as Partial<SnowScapeState>;
+    const raw = fs.readFileSync(filePath, 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<SnowScapeState>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || (parsed.version !== undefined && parsed.version !== 1) ||
+        (!parsed.settings && !Array.isArray(parsed.snowmen) && !parsed.winterCollection && !parsed.ornaments)) return null;
     const settings = sanitizeSettings(parsed.settings);
     const winterCollection = sanitizeWinterCollection(parsed.winterCollection);
     if (settings.customWallpaperPath && !fs.existsSync(settings.customWallpaperPath)) {
       settings.customWallpaperPath = null;
       settings.customWallpaperUrl = null;
     }
-    return {
+    return { raw, state: {
       version: 1,
       settings,
       snowmen: sanitizeSnowmen(parsed.snowmen, winterCollection.unlocked),
@@ -114,16 +116,34 @@ export function loadPersistedState(): SnowScapeState {
       giftRewards: sanitizeGiftRewards(parsed.giftRewards),
       ornaments: sanitizeOrnaments(parsed.ornaments),
       snowReserve: typeof parsed.snowReserve === 'number' ? clamp(parsed.snowReserve, 0, MAX_SNOW_RESERVE) : DEFAULT_STATE.snowReserve
-    };
+    }};
   } catch {
-    return structuredClone(DEFAULT_STATE);
+    return null;
   }
+}
+
+export function loadPersistedState(): SnowScapeState {
+  const filePath = getStateFilePath();
+  return (readSnapshot(filePath) ?? readSnapshot(`${filePath}.bak`) ?? readSnapshot(`${filePath}.tmp`))?.state ??
+    structuredClone(DEFAULT_STATE);
+}
+
+function atomicWrite(filePath: string, contents: string): void {
+  const tmpPath = `${filePath}.tmp`;
+  const handle = fs.openSync(tmpPath, 'w');
+  try {
+    fs.writeFileSync(handle, contents, 'utf-8');
+    fs.fsyncSync(handle);
+  } finally {
+    fs.closeSync(handle);
+  }
+  fs.renameSync(tmpPath, filePath);
 }
 
 export function savePersistedState(state: SnowScapeState): boolean {
   const filePath = getStateFilePath();
   const dir = path.dirname(filePath);
-  const tmpPath = `${filePath}.tmp`;
+  const backupPath = `${filePath}.bak`;
   try {
     fs.mkdirSync(dir, { recursive: true });
     const winterCollection = sanitizeWinterCollection(state.winterCollection);
@@ -136,15 +156,21 @@ export function savePersistedState(state: SnowScapeState): boolean {
       ornaments: sanitizeOrnaments(state.ornaments),
       snowReserve: clamp(Number(state.snowReserve) || 0, 0, MAX_SNOW_RESERVE)
     };
-    fs.writeFileSync(tmpPath, JSON.stringify(sanitized, null, 2), 'utf-8');
-    fs.renameSync(tmpPath, filePath);
+    const raw = JSON.stringify(sanitized, null, 2);
+    const primary = readSnapshot(filePath);
+    if (primary?.raw === raw) return true;
+    if (primary) {
+      atomicWrite(backupPath, primary.raw);
+    } else {
+      if (fs.existsSync(filePath)) fs.copyFileSync(filePath, `${filePath}.corrupt-${Date.now()}`, fs.constants.COPYFILE_EXCL);
+      if (!readSnapshot(backupPath)) {
+        if (fs.existsSync(backupPath)) fs.copyFileSync(backupPath, `${backupPath}.corrupt-${Date.now()}`, fs.constants.COPYFILE_EXCL);
+        atomicWrite(backupPath, readSnapshot(`${filePath}.tmp`)?.raw ?? raw);
+      }
+    }
+    atomicWrite(filePath, raw);
     return true;
   } catch {
-    try {
-      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-    } catch {
-      // ignore cleanup failure
-    }
     return false;
   }
 }

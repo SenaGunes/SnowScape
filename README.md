@@ -2,7 +2,7 @@
 
 SnowScape, Windows 10 ve 11 için etkileşimli bir masaüstü kış dünyasıdır. Şeffaf pencere birincil ekranın çalışma alanına yerleşir. Karla, karakterlerle ve kontrol panelleriyle etkileşime geçebilirsiniz. Boş alanlar, tıklamaları Windows’a geçirir.
 
-## v1.8.3 özellikleri
+## v1.9.0 özellikleri
 
 - Masaüstünün altında katmanlı karlı tepeler, asimetrik orman kümeleri, yaşayan ahşap evler, doğal köy meydanı ve demiryolu. Beş tema, sahne opaklığı ve özel arka plan desteği.
 - Ön ve arka plan kar yağışı, düzensiz kar örtüsü, yoğun kar bölgelerine sırayla giden ve kullanılabilir yığınlar oluşturan küreme araçları.
@@ -15,7 +15,7 @@ SnowScape, Windows 10 ve 11 için etkileşimli bir masaüstü kış dünyasıdı
 - İlk 28 tasarım toplandığında 28 alternatif renk ve desen açılır. Çekiliş ağırlıkları yaygın %45, nadir %30, epik %20, efsanevi %5’tir. Bir sınıftaki ödüller bitince ağırlıklar elde kalmış sınıflar arasında paylaşılır.
 - Gevşek bir kar topuna sağ tıklayın ve **Kar topunu sil** seçeneğine basın. Topun karı zemine döner.
 - Canlı dünyada mevcut Noel Baba, tren ve hediyelere ek olarak dallara konan küçük kuşlar ile zemine basıp iz bırakan tavşan ve geyikler bulunur.
-- Görünüm, Kar ve Fizik, Çevre ve Canlı Dünya, Ses ve Sistem kategorileri. Sistem tepsisi kontrolleri, 30/60 FPS seçimi ve düşük güç modu.
+- Görünüm, Kar ve Fizik, Çevre ve Canlı Dünya, Ses ve Sistem kategorileri. Sistem tepsisi kontrolleri ve üç performans profili.
 
 Bir çam ağacına tıklayarak veya kısa bir hareketle sürükleyerek dallardaki karı zemine düşürebilirsiniz. Ağacın altındaki kardan kar topu oluşturabilir veya kontrol çubuğundan 3 rezerv birimiyle yeni bir top bırakabilirsiniz.
 
@@ -27,14 +27,21 @@ Küreme araçları yoğun kar bölgelerine sırayla gider. Bir aracın rotasınd
 
 Windows x64 için sürüm çıktıları `release/` dizinindedir.
 
-- `SnowScape-Setup-1.8.3-x64.exe` ile kurulum yapılır.
-- `SnowScape-Portable-1.8.3-x64.exe` doğrudan çalıştırılır.
+- `SnowScape-Setup-1.9.0-x64.exe` ile kurulum yapılır.
+- `SnowScape-Portable-1.9.0-x64.exe` doğrudan çalıştırılır.
+- `release/SHA256SUMS.txt` iki çalıştırıcının SHA-256 özetini içerir.
 
-Ayarlar, kardan adamlar, kar rezervi ve süs koleksiyonu Electron kullanıcı verisi dizinindeki `snowscape-state.json` dosyasında tutulur. Eski kayıtlar boş bir süs koleksiyonuyla açılır. Önceden kaydedilmiş sahne opaklığı yüklenir. Yeni profiller yüzde 72 opaklıkla açılır ve Görünüm kategorisinden ayarlanabilir. Özel arka plan yalnızca SnowScape içinde gösterilir.
+Ayarlar, kardan adamlar, kar rezervi ve koleksiyonlar Electron kullanıcı verisi dizinindeki `snowscape-state.json` dosyasında tutulur. Önceki geçerli kayıt aynı dizinde `snowscape-state.json.bak` olarak saklanır. Önceden kaydedilmiş sahne opaklığı yüklenir. Yeni profiller yüzde 72 opaklıkla açılır ve Görünüm kategorisinden ayarlanabilir. Özel arka plan yalnızca SnowScape içinde gösterilir.
+
+**Sistem** kategorisinden Düşük (30 FPS), Dengeli (60 FPS) veya daha yoğun kar ve efektler sunan Yüksek (60 FPS hedefi) profili seçilir. **Tam ekranda otomatik duraklat** isteğe bağlıdır ve varsayılan olarak kapalıdır.
+
+[Kurulum ve kullanım kılavuzu](KULLANIM.md) · [Test raporu](TEST_REPORT.md) · [Üçüncü taraf lisansları](THIRD_PARTY_NOTICES.md)
+
+![SnowScape v1.9.0 köy ve kar küreme sahnesi](artifacts/snowscape-1.9.0-village.png)
 
 ## Geliştirme ve doğrulama
 
-Geliştirme için Node.js 22.13+ ve Windows x64 kullanın.
+Geliştirme için Node.js 22.13+ ve Windows x64 kullanın. Tam ekran algılama aracı Windows’un yerleşik .NET Framework C# derleyicisiyle hazırlanır.
 
 ```bash
 npm ci

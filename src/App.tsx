@@ -1,4 +1,5 @@
 import { WeatherSystem } from './engine/WeatherSystem';
+import { PERFORMANCE_PROFILES, resolvePerformanceProfile } from '../shared/performance';
 import { ballSnowMass, SNOW_PER_RESERVE } from '../shared/snowMass';
 import { GIFT_REWARDS } from '../shared/giftRewards';
 import { ORNAMENT_COUNT, ORNAMENT_LABELS, placeOrnament, unlockOrnament } from '../shared/ornaments';
@@ -42,11 +43,16 @@ interface DragSnowmanState {
   trailTime: number;
 }
 
+const togglePause = () => void window.snowscape?.togglePause();
+const toggleHide = () => void window.snowscape?.toggleHide();
+const quitApp = () => void window.snowscape?.quitApp();
+
 export const App: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [state, setState] = useState<SnowScapeState>(DEFAULT_STATE);
   const [runtime, setRuntime] = useState<SystemRuntimeState>({ paused: false, hidden: false });
+  const stopped = runtime.paused || runtime.hidden || runtime.systemPaused === true;
   const [selectedSnowmanId, setSelectedSnowmanId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
@@ -86,7 +92,8 @@ export const App: React.FC = () => {
   const dragSnowmanRef = useRef<DragSnowmanState | null>(null);
   const ignoreMouseRef = useRef<boolean>(true);
   const toastTimerRef = useRef<number | null>(null);
-  const weatherRef = useRef(new WeatherSystem());
+  const [weatherSystem] = useState(() => new WeatherSystem());
+  const sceneTime = useRef(0);
   const snowPointer = useRef<{ x: number; y: number } | null>(null);
   const sweepRef = useRef<number | null>(null);
 
@@ -102,7 +109,7 @@ export const App: React.FC = () => {
 
   const installOrnament = useCallback((id: number, x: number, y: number): boolean => {
     const scene = sceneRef.current;
-    if (!scene || runtime.paused || runtime.hidden) return false;
+    if (!scene || stopped) return false;
     const previous = stateRef.current;
     const slot = scene.hitOrnamentSlot(x, y, previous.ornaments.placed);
     const ornaments = placeOrnament(previous.ornaments, id, slot);
@@ -122,7 +129,7 @@ export const App: React.FC = () => {
       showToast('Meydan ağacı ışıldıyor!');
     }
     return true;
-  }, [runtime.paused, runtime.hidden, scheduleSave, showToast]);
+  }, [stopped, scheduleSave, showToast]);
 
   const equipReward = useCallback((item: WinterReward, snowmanId: string) => {
     setState((prev) => {
@@ -210,8 +217,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     const api = window.snowscape;
     if (!api) return;
+    let mounted = true;
 
     void api.loadState().then((loaded) => {
+      if (!mounted) return;
       const width = viewportRef.current.width;
       const snowmen: SnowmanData[] = [];
       for (const snowman of loaded.snowmen) {
@@ -220,13 +229,16 @@ export const App: React.FC = () => {
       setState({ ...loaded, snowmen });
       sceneRef.current?.setCustomWallpaper(loaded.settings.customWallpaperUrl);
     });
-    void api.getRuntimeState().then(setRuntime);
+    void api.getRuntimeState().then((value) => { if (mounted) setRuntime(value); });
 
-    const unsubDisplay = api.onDisplayMetricsChanged((metrics) => {
-      setViewport({ width: metrics.width, height: metrics.height });
-      snowRef.current?.resize(metrics.width, metrics.height);
-      physicsRef.current?.resize(metrics.width, metrics.height);
-    });
+    function resize(width: number, height: number) {
+      if (viewportRef.current.width === width && viewportRef.current.height === height) return;
+      viewportRef.current = { width, height };
+      setViewport(viewportRef.current);
+      snowRef.current?.resize(width, height);
+      physicsRef.current?.resize(width, height);
+    }
+    const unsubDisplay = api.onDisplayMetricsChanged((metrics) => resize(metrics.width, metrics.height));
     const unsubRuntime = api.onRuntimeStateChanged(setRuntime);
     const unsubTray = api.onTrayAction((action) => {
       if (action === 'open-settings') {
@@ -236,20 +248,16 @@ export const App: React.FC = () => {
       }
     });
 
-    const handleResize = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      setViewport({ width: w, height: h });
-      snowRef.current?.resize(w, h);
-      physicsRef.current?.resize(w, h);
-    };
+    const handleResize = () => resize(window.innerWidth, window.innerHeight);
     window.addEventListener('resize', handleResize);
 
     return () => {
+      mounted = false;
       unsubDisplay();
       unsubRuntime();
       unsubTray();
       window.removeEventListener('resize', handleResize);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       soundRef.current?.dispose();
     };
   }, [spawnSnowballFromReserve]);
@@ -259,12 +267,25 @@ export const App: React.FC = () => {
     const s = state.settings;
     sceneRef.current?.setCustomWallpaper(s.customWallpaperUrl);
     plowsRef.current?.syncCount(s.plowCount, viewport.width);
-    soundRef.current?.configure(s.soundEnabled && !runtime.paused && !runtime.hidden, s.soundVolume, s.windStrength);
-  }, [state.settings, runtime.paused, runtime.hidden, viewport.width]);
+    soundRef.current?.configure(s.soundEnabled && !stopped, s.soundVolume, s.windStrength);
+  }, [state.settings, stopped, viewport.width]);
 
   // Main render & simulation loop with 30/60 FPS cap
   useEffect(() => {
-    if (runtime.paused || runtime.hidden) return;
+    if (stopped) {
+      snowPointer.current = null;
+      sweepRef.current = null;
+      treeGesture.current = null;
+      ornamentDrag.current = null;
+      stackPreviewRef.current = null;
+      physicsRef.current?.endDrag(false);
+      if (dragSnowmanRef.current?.moved) scheduleSave(stateRef.current);
+      dragSnowmanRef.current = null;
+      return;
+    }
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
     let rafId = 0;
     let lastFrameTime = performance.now();
     let lastTickTime = performance.now();
@@ -272,14 +293,16 @@ export const App: React.FC = () => {
     const frame = (now: number) => {
       rafId = window.requestAnimationFrame(frame);
       const curState = stateRef.current;
-      const targetInterval = 1000 / curState.settings.targetFps;
+      const profileId = resolvePerformanceProfile(curState.settings);
+      const profile = PERFORMANCE_PROFILES[profileId];
+      const targetInterval = 1000 / profile.fps;
       if (now - lastFrameTime < targetInterval - 1) return;
-      lastFrameTime = now;
+      lastFrameTime += targetInterval;
+      if (now - lastFrameTime >= targetInterval) lastFrameTime = now;
 
       const dt = Math.min(0.05, Math.max(0.004, (now - lastTickTime) / 1000));
       lastTickTime = now;
 
-      const canvas = canvasRef.current;
       const scene = sceneRef.current;
       const snow = snowRef.current;
       const particles = particlesRef.current;
@@ -287,11 +310,12 @@ export const App: React.FC = () => {
       const physics = physicsRef.current;
       const snowmenSys = snowmenSysRef.current;
       const living = livingRef.current;
-      if (!canvas || !scene || !snow || !particles || !plows || !physics || !snowmenSys || !living) return;
+      if (!scene || !snow || !particles || !plows || !physics || !snowmenSys || !living) return;
 
-      const dpr = curState.settings.lowPowerMode ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      const low = profileId === 'low';
       const width = viewport.width;
       const height = viewport.height;
+      const dpr = Math.min(window.devicePixelRatio || 1, profile.pixelRatio, Math.sqrt(8_400_000 / Math.max(1, width * height)));
       const pixelW = Math.floor(width * dpr);
       const pixelH = Math.floor(height * dpr);
       if (canvas.width !== pixelW || canvas.height !== pixelH) {
@@ -299,14 +323,11 @@ export const App: React.FC = () => {
         canvas.height = pixelH;
       }
 
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
       const theme = THEMES[curState.settings.theme];
 
       // Update simulation systems
       const settings = curState.settings;
-      const weather = weatherRef.current.update(dt, settings.weatherMode);
+      const weather = weatherSystem.update(dt, settings.weatherMode);
       const precipitation = settings.snowDensity / 100 * weather.accumulation;
       scene.update(dt, settings.windStrength);
       const pointer = pointerRef.current;
@@ -316,29 +337,42 @@ export const App: React.FC = () => {
       const dy = previousPointer ? pointer.y - previousPointer.y : 0;
       const wake = settings.pointerSnowEnabled && dx * dx + dy * dy >= 1 && dx * dx + dy * dy < 130 ** 2
         ? { ...pointer, dx, dy } : undefined;
-      snow.update(dt, settings.snowDensity, settings.windStrength, settings.lowPowerMode, weather,
-        settings.backgroundOpacity > 0 ? scene.lamps : [], wake);
+      snow.update(dt, settings.snowDensity, settings.windStrength, low, weather,
+        settings.backgroundOpacity > 0 ? scene.lamps : [], wake, profile.flakes);
+      particles.setBudget(profile.particles);
       const treeOverflow = scene.treeSnow.update(dt, precipitation * 100, snow);
       snowmenSys.setSnowfall(dt, precipitation);
       plows.setSnowfall(precipitation);
       let reserveMass = treeOverflow + scene.roofSnow.update(dt, precipitation, snow);
       const balls = physics.getBalls();
-      const canMoveSnow = (x: number) => (
-        !balls.some((ball) => Math.abs(x - ball.body.position.x) <= ball.radius + 5 &&
-          ball.body.position.y + ball.radius >= snow.getSurfaceY(ball.body.position.x) - 8) &&
-        !curState.snowmen.some((snowman) => Math.abs(x - snowman.xRatio * width) <=
-          (snowman.radii[0] ?? 0) * snowman.scale + 6)
-      );
+      let obstacles: { left: number; right: number }[] | undefined;
+      const canMoveSnow = (x: number) => {
+        if (!obstacles) {
+          obstacles = curState.snowmen.map((snowman) => {
+            const center = snowman.xRatio * width, reach = (snowman.radii[0] ?? 0) * snowman.scale + 6;
+            return { left: center - reach, right: center + reach };
+          });
+          for (const { body, radius } of balls) {
+            const point = body.position;
+            if (point.y + radius >= snow.getSurfaceY(point.x) - 8) {
+              obstacles.push({ left: point.x - radius - 5, right: point.x + radius + 5 });
+            }
+          }
+        }
+        return !obstacles.some(({ left, right }) => x >= left && x <= right);
+      };
       plows.update(dt, width, height, snow, particles, (collected) => { reserveMass += collected; }, canMoveSnow);
-      if (reserveMass > 0) {
+      if (reserveMass > 0 && curState.snowReserve < MAX_SNOW_RESERVE) {
         setState((prev) => {
-          const next = { ...prev, snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + reserveMass / SNOW_PER_RESERVE) };
+          const snowReserve = Math.min(MAX_SNOW_RESERVE, prev.snowReserve + reserveMass / SNOW_PER_RESERVE);
+          if (snowReserve === prev.snowReserve) return prev;
+          const next = { ...prev, snowReserve };
           scheduleSave(next);
           return next;
         });
       }
 
-      physics.syncSnowmen(curState.snowmen.map((snowman) => {
+      if (balls.length) physics.syncSnowmen(curState.snowmen.map((snowman) => {
         const x = snowman.xRatio * width;
         return { id: snowman.id, circles: snowmanCircles(snowman, x, snow.getSurfaceY(x, height)) };
       }));
@@ -353,7 +387,7 @@ export const App: React.FC = () => {
           if (Math.abs(distance) >= 9) {
             const direction = Math.sign(distance);
             const edge = x - direction * character.radii[0] * character.scale * .78;
-            particles.emitSnowmanTrail(edge, snow.getSurfaceY(x) - 9, direction, settings.lowPowerMode);
+            particles.emitSnowmanTrail(edge, snow.getSurfaceY(x) - 9, direction, low);
             draggedSnowman.trailX = x;
             draggedSnowman.trailTime = now;
           }
@@ -371,7 +405,8 @@ export const App: React.FC = () => {
         precipitation,
         scene.treeSnow.trees,
         soundRef.current ?? undefined,
-        getWinterReward(curState.winterCollection.active.animal)
+        getWinterReward(curState.winterCollection.active.animal),
+        low ? 44 : profileId === 'high' ? 90 : 72
       );
       if (settings.soundEnabled && settings.soundVolume > 0) {
         const rolling = balls.some(({ body, radius }) => Math.abs(body.velocity.x) > .6 &&
@@ -392,7 +427,7 @@ export const App: React.FC = () => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
-      const timeSec = now / 1000;
+      const timeSec = sceneTime.current += dt;
       scene.draw(
         ctx,
         width,
@@ -408,7 +443,7 @@ export const App: React.FC = () => {
       scene.drawForeground(ctx, sceneryOpacity, theme, snow, curState.ornaments.placed, ornamentRef.current !== null,
         getWinterReward(active.village), getWinterReward(active.tree));
       snow.drawFlakes(ctx, theme, 1);
-      if (curState.settings.lowPowerMode) snow.drawFlakes(ctx, theme, 2);
+      if (low) snow.drawFlakes(ctx, theme, 2, false);
       snow.draw(ctx, width, height, theme);
       plows.draw(ctx, height, snow, theme, timeSec, getWinterReward(active.paint), getWinterReward(active.cabin), getWinterReward(active.trim));
       snowmenSys.drawAll(
@@ -425,7 +460,7 @@ export const App: React.FC = () => {
       living.draw(ctx, height, snow, theme);
       physics.draw(ctx, theme, stackPreviewRef.current, snow, ballMenuRef.current);
       particles.draw(ctx);
-      if (!curState.settings.lowPowerMode) snow.drawFlakes(ctx, theme, 2);
+      if (!low) snow.drawFlakes(ctx, theme, 2, profileId === 'high');
       if (ornamentDrag.current) {
         const { id, x, y } = ornamentDrag.current;
         drawOrnament(ctx, id, x, y - 11, 1.6);
@@ -436,7 +471,7 @@ export const App: React.FC = () => {
 
     rafId = window.requestAnimationFrame(frame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [runtime.hidden, runtime.paused, scheduleSave, viewport.height, viewport.width]);
+  }, [stopped, scheduleSave, viewport.height, viewport.width, weatherSystem]);
 
   useEffect(() => {
     setState((prev) => {
@@ -466,6 +501,15 @@ export const App: React.FC = () => {
       const el = inside ? document.elementFromPoint(x, y) : null;
       const overUi = Boolean(el && el.closest('.interactive-ui'));
       const isDraggingSomething = Boolean(physics.getDraggedBall() || dragSnowmanRef.current || treeGesture.current);
+      if (!inside || stopped || overUi) {
+        hoveredSnowmanRef.current = null;
+        const nextIgnore = !overUi && !isDraggingSomething;
+        if (nextIgnore !== ignoreMouseRef.current) {
+          ignoreMouseRef.current = nextIgnore;
+          api.setIgnoreMouseEvents(nextIgnore);
+        }
+        return;
+      }
       const overSnowman = snowmenSys.hitTest(
         x,
         y,
@@ -493,7 +537,7 @@ export const App: React.FC = () => {
         api.setIgnoreMouseEvents(nextIgnore);
       }
     },
-    [viewport.height, viewport.width]
+    [stopped, viewport.height, viewport.width]
   );
 
   // Windows may suppress DOM pointer events while the native window is click-through.
@@ -511,7 +555,8 @@ export const App: React.FC = () => {
       const physics = physicsRef.current;
       const snow = snowRef.current;
       const particles = particlesRef.current;
-      if (sweepRef.current !== null && snow && !runtime.paused && !runtime.hidden) {
+      if (stopped) return;
+      if (sweepRef.current !== null && snow) {
         if ((e.buttons & 1) === 0) sweepRef.current = null;
         else if (Math.abs(x - sweepRef.current) >= 3 && Math.abs(y - snow.getSurfaceY(x, viewport.height)) < 30) {
           const moved = snow.sweepSnow(sweepRef.current, x);
@@ -546,12 +591,12 @@ export const App: React.FC = () => {
 
       syncClickThrough(x, y);
     },
-    [runtime.hidden, runtime.paused, syncClickThrough, viewport.height, viewport.width]
+    [stopped, syncClickThrough, viewport.height, viewport.width]
   );
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || stopped) return;
       if ((e.target as HTMLElement).closest('.interactive-ui')) return;
       if (ballMenuRef.current) setBallMenu(null);
       const x = e.clientX;
@@ -568,7 +613,7 @@ export const App: React.FC = () => {
 
       // 1. Check gift box first
       const gift = living.hitTestGift(x, y);
-      const opened = !runtime.paused && gift && living.openGift(gift.id, stateRef.current.giftRewards, particles);
+      const opened = gift && living.openGift(gift.id, stateRef.current.giftRewards, particles);
       if (opened) {
         const prev = stateRef.current;
         const ornament = unlockOrnament(prev.ornaments);
@@ -647,7 +692,7 @@ export const App: React.FC = () => {
       // 5. Scoop a fresh snowball directly from the snowbank!
       const surfaceY = snow.getSurfaceY(x, viewport.height);
       if (y >= surfaceY - 16) {
-        if (e.shiftKey && stateRef.current.settings.sweepSnowEnabled && !runtime.paused && !runtime.hidden) {
+        if (e.shiftKey && stateRef.current.settings.sweepSnowEnabled) {
           sweepRef.current = x;
           if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
           return;
@@ -675,7 +720,7 @@ export const App: React.FC = () => {
         setSelectedSnowmanId(null);
       }
     },
-    [installOrnament, runtime.hidden, runtime.paused, scheduleSave, showToast, viewport.height, viewport.width]
+    [installOrnament, stopped, scheduleSave, showToast, viewport.height, viewport.width]
   );
 
   const handlePointerUp = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
@@ -693,7 +738,7 @@ export const App: React.FC = () => {
 
     const tree = treeGesture.current;
     treeGesture.current = null;
-    if (tree && particles) {
+    if (tree && particles && !stopped) {
       const before = tree.tree.snow;
       sceneRef.current?.treeSnow.shake(tree.tree, 0.34 + tree.distance / 82, particles);
       if (tree.tree.snow < before) soundRef.current?.playSnowFall(true);
@@ -707,7 +752,7 @@ export const App: React.FC = () => {
         const current = stateRef.current;
         const snow = snowRef.current;
         const snowman = current.snowmen.find((item) => item.id === d.id);
-        if (current.settings.pointerSnowEnabled && snow && snowman && snowmenSys && !runtime.paused && !runtime.hidden) {
+        if (current.settings.pointerSnowEnabled && snow && snowman && snowmenSys && !stopped) {
           const bounds = snowmenSys.getBounds(snowman, viewport.width, viewport.height, snow);
           const mass = snowmenSys.releaseHatSnow(snowman, d.startX, d.startY, bounds);
           if (mass > 0) {
@@ -792,7 +837,7 @@ export const App: React.FC = () => {
         }
       }
     }
-  }, [installOrnament, runtime.hidden, runtime.paused, scheduleSave, showToast, syncClickThrough, viewport.height, viewport.width]);
+  }, [installOrnament, stopped, scheduleSave, showToast, syncClickThrough, viewport.height, viewport.width]);
 
   const handleUpdateSnowman = useCallback(
     (
@@ -864,6 +909,18 @@ export const App: React.FC = () => {
       customWallpaperUrl: null
     });
   }, [updateSettings]);
+
+  const toggleTree = useCallback(() => {
+    setCollectionOpen((open) => !open); setRewardsOpen(false); setSettingsOpen(false); setSelectedOrnament(null);
+  }, []);
+  const toggleRewards = useCallback(() => {
+    setRewardsOpen((open) => !open); setCollectionOpen(false); setSettingsOpen(false); setSelectedOrnament(null);
+  }, []);
+  const toggleSettings = useCallback(() => {
+    setSettingsOpen((open) => !open); setCollectionOpen(false); setRewardsOpen(false); setSelectedOrnament(null);
+  }, []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const spawnFromDock = useCallback(() => { if (!stopped) spawnSnowballFromReserve(); }, [stopped, spawnSnowballFromReserve]);
 
   const theme = THEMES[state.settings.theme];
   const selectedSnowman = state.snowmen.find((s) => s.id === selectedSnowmanId) ?? null;
@@ -952,34 +1009,25 @@ export const App: React.FC = () => {
           onChange={updateSettings}
           onPickWallpaper={handlePickWallpaper}
           onClearWallpaper={handleClearWallpaper}
-          onTogglePause={() => void window.snowscape?.togglePause()}
-          onToggleHide={() => void window.snowscape?.toggleHide()}
-          onQuit={() => void window.snowscape?.quitApp()}
-          onClose={() => setSettingsOpen(false)}
+          onTogglePause={togglePause}
+          onToggleHide={toggleHide}
+          onQuit={quitApp}
+          onClose={closeSettings}
         />
       )}
 
       <FloatingDock
         theme={theme}
-        snowReserve={state.snowReserve}
+        snowReserve={Math.floor(state.snowReserve)}
         runtime={runtime}
         settingsOpen={settingsOpen}
         treeOpen={collectionOpen}
         rewardsOpen={rewardsOpen}
-        onToggleTree={() => {
-          setCollectionOpen(!collectionOpen); setRewardsOpen(false); setSettingsOpen(false);
-          setSelectedOrnament(null);
-        }}
-        onToggleRewards={() => {
-          setRewardsOpen(!rewardsOpen); setCollectionOpen(false); setSettingsOpen(false);
-          setSelectedOrnament(null);
-        }}
-        onSpawnSnowball={() => spawnSnowballFromReserve()}
-        onTogglePause={() => void window.snowscape?.togglePause()}
-        onToggleSettings={() => {
-          setSettingsOpen(!settingsOpen); setCollectionOpen(false); setRewardsOpen(false);
-          setSelectedOrnament(null);
-        }}
+        onToggleTree={toggleTree}
+        onToggleRewards={toggleRewards}
+        onSpawnSnowball={spawnFromDock}
+        onTogglePause={togglePause}
+        onToggleSettings={toggleSettings}
       />
     </div>
   );

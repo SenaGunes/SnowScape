@@ -1,4 +1,5 @@
 import { WEATHER_LABELS, WEATHER_MODES, type WeatherMode } from '../../shared/weather';
+import { PERFORMANCE_PROFILES, resolvePerformanceProfile } from '../../shared/performance';
 import React from 'react';
 import type { SnowScapeSettings, SystemRuntimeState, ThemeId } from '../../shared/types';
 import { THEMES, type ThemePalette } from '../themes/themes';
@@ -269,33 +270,34 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
       </section>
       <section hidden={category !== 'Sistem'} aria-label="Sistem">
-        <div className="toggle-row">
-          <span>Kare Hızı (FPS)</span>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {([30, 60] as const).map((fps) => (
+        <div className="toggle-row performance-row">
+          <span>Performans</span>
+          <div role="group" aria-label="Performans profili">
+            {([['low', 'Düşük'], ['balanced', 'Dengeli'], ['high', 'Yüksek']] as const).map(([profile, label]) => (
               <button
-                key={fps}
+                key={profile}
                 type="button"
                 className="chip-btn"
+                aria-pressed={resolvePerformanceProfile(settings) === profile}
                 style={{
-                  background: settings.targetFps === fps ? theme.uiAccent : theme.uiAccentSoft,
-                  color: settings.targetFps === fps ? '#FFFFFF' : theme.uiText,
+                  background: resolvePerformanceProfile(settings) === profile ? theme.uiAccent : theme.uiAccentSoft,
+                  color: resolvePerformanceProfile(settings) === profile ? '#FFFFFF' : theme.uiText,
                   borderColor: theme.uiBorder
                 }}
-                onClick={() => onChange({ targetFps: fps })}
+                onClick={() => onChange({ performanceProfile: profile, targetFps: PERFORMANCE_PROFILES[profile].fps, lowPowerMode: profile === 'low' })}
               >
-                {fps} FPS
+                {label}
               </button>
             ))}
           </div>
         </div>
 
         <label className="toggle-row">
-          <span>Düşük Güç Modu</span>
+          <span>Tam ekranda otomatik duraklat</span>
           <input
             type="checkbox"
-            checked={settings.lowPowerMode}
-            onChange={(e) => onChange({ lowPowerMode: e.target.checked })}
+            checked={settings.pauseOnFullscreen === true}
+            onChange={(e) => onChange({ pauseOnFullscreen: e.target.checked })}
           />
         </label>
 

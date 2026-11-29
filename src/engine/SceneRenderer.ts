@@ -59,6 +59,7 @@ export class SceneRenderer {
   private wallpaper: HTMLImageElement | null = null;
   private wallpaperUrl: string | null = null;
   private key = '';
+  private veilPaint?: { height: number; pixelHeight: number; gradient: CanvasGradient };
   private treeStamps = new Map<number, HTMLCanvasElement>();
   private windowGlowStamp: HTMLCanvasElement | null = null;
   private driftStamp: HTMLCanvasElement | null = null;
@@ -731,7 +732,7 @@ export class SceneRenderer {
     this.enabled = opacity > 0;
     ctx.save();
     const image = this.wallpaper;
-    if (image) {
+    if (image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0) {
       const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight);
       const dw = image.naturalWidth * scale;
       const dh = image.naturalHeight * scale;
@@ -740,12 +741,16 @@ export class SceneRenderer {
     }
     if (this.enabled) {
       if (!this.wallpaperUrl) {
-        const veil = ctx.createLinearGradient(0, h * .44, 0, h);
-        veil.addColorStop(0, 'rgba(221,210,243,0)');
-        veil.addColorStop(.55, 'rgba(224,216,244,.075)');
-        veil.addColorStop(1, 'rgba(187,220,236,.24)');
+        const pixelHeight = ctx.canvas.height;
+        if (this.veilPaint?.height !== h || this.veilPaint.pixelHeight !== pixelHeight) {
+          const gradient = ctx.createLinearGradient(0, h * .44, 0, h);
+          gradient.addColorStop(0, 'rgba(221,210,243,0)');
+          gradient.addColorStop(.55, 'rgba(224,216,244,.075)');
+          gradient.addColorStop(1, 'rgba(187,220,236,.24)');
+          this.veilPaint = { height: h, pixelHeight, gradient };
+        }
         ctx.globalAlpha = opacity;
-        ctx.fillStyle = veil;
+        ctx.fillStyle = this.veilPaint.gradient;
         ctx.fillRect(0, h * .44, w, h * .56);
       }
       ctx.globalAlpha = this.sceneryAlpha(opacity);

@@ -1,5 +1,14 @@
 # Değişiklik Günlüğü
 
+## [1.9.0] — Aşama 4
+
+- Sistem ayarlarında Düşük, Dengeli ve Yüksek performans profilleri eklendi. Eski kare hızı ve düşük güç tercihleri uygun profile eşleniyor.
+- Kar taneleri ve parçacıklar yeniden kullanılıyor. Çizim bütçeleri profile göre değişiyor. Matter.js simülasyonu 60 Hz sabit adım kullanıyor.
+- Gizleme ve otomatik duraklatma sırasında çizim, fizik, ses ve imleç taraması duruyor. İsteğe bağlı Windows tam ekran algılama ve uyku dönüşünde sahneyi yeniden başlatma eklendi.
+- Kayıtlar atomik yazılıyor. Bozuk ana dosya varsa önceki geçerli yerel yedek kullanılıyor ve bozuk dosya sonraki yazmada korunuyor.
+- Sağ alt simgelerin ölçüleri ve klavye odak göstergeleri birleştirildi. SnowScape simgesi Windows uygulama, tepsi, kurulum ve Portable dosyalarında yenilendi.
+- Kurulum kılavuzu, üçüncü taraf lisansları ve güncel sahne görüntüleri eklendi.
+
 ## [1.8.3]
 
 - Kar küreme araçları v1.8.2’ye göre %20 büyütüldü. Üç filo gövdesi ile panoramik ve alacakaranlık kabinler, farklı silüetlerle ayrılıyor. Cam, kapı, far, çamurluk, lastik ve küreme bıçağı ayrıntıları güncellendi.

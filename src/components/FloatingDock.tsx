@@ -16,7 +16,7 @@ interface FloatingDockProps {
   onToggleSettings: () => void;
 }
 
-export const FloatingDock: React.FC<FloatingDockProps> = ({
+export const FloatingDock = React.memo(function FloatingDock({
   theme,
   snowReserve,
   runtime,
@@ -25,7 +25,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   onSpawnSnowball,
   onTogglePause,
   onToggleSettings
-}) => {
+}: FloatingDockProps) {
   return (
     <div
       className="interactive-ui glass-panel floating-dock"
@@ -78,6 +78,8 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         style={{ background: theme.uiAccentSoft, color: theme.uiText }}
         onClick={onTogglePause}
         title={runtime.paused ? 'Devam Et' : 'Duraklat'}
+        aria-label={runtime.paused ? 'Devam Et' : 'Duraklat'}
+        aria-pressed={runtime.paused}
       >
         <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true">
           <path d={runtime.paused ? 'M6 3.5 16 10 6 16.5Z' : 'M5 4h3v12H5zm7 0h3v12h-3z'} />
@@ -93,6 +95,8 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         }}
         onClick={onToggleSettings}
         title="SnowScape Ayarları"
+        aria-label="SnowScape Ayarları"
+        aria-expanded={settingsOpen}
       >
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
           <path d="M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4" />
@@ -100,4 +104,4 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       </button>
     </div>
   );
-};
+});

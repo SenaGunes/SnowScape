@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import {
   app,
   BrowserWindow,
@@ -9,6 +11,7 @@ import {
   nativeImage,
   net,
   protocol,
+  powerMonitor,
   screen,
   session,
   Tray
@@ -43,6 +46,14 @@ let runtimeState: SystemRuntimeState = {
 };
 let cachedState: SnowScapeState | null = null;
 let saveTimer: NodeJS.Timeout | null = null;
+let cursorTimer: NodeJS.Timeout | null = null;
+let fullscreenProbe: ChildProcess | null = null;
+let fullscreen = false;
+let suspended = false;
+let quitting = false;
+let overlayReady = false;
+let lastCursorX = NaN;
+let lastCursorY = NaN;
 
 function flushState(): void {
   if (!saveTimer) return;
@@ -51,6 +62,73 @@ function flushState(): void {
   if (cachedState && !savePersistedState(cachedState)) {
     console.error('SnowScape: yerel kayıt yazılamadı.');
   }
+}
+
+function syncResourceState(): void {
+  const needProbe = process.platform === 'win32' && cachedState?.settings.pauseOnFullscreen &&
+    !runtimeState.hidden && !suspended && !quitting;
+  if (needProbe && !fullscreenProbe) {
+    const probePath = app.isPackaged
+      ? path.join(process.resourcesPath, 'app.asar.unpacked', 'dist-electron', 'fullscreen-probe.exe')
+      : resolveAssetPath('dist-electron', 'fullscreen-probe.exe');
+    if (fs.existsSync(probePath)) {
+      const child = spawn(probePath, [String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      fullscreenProbe = child;
+      const lines = createInterface({ input: child.stdout });
+      lines.on('line', (line) => {
+        if (fullscreenProbe !== child || (line !== '0' && line !== '1')) return;
+        fullscreen = line === '1';
+        applyRuntimeVisibility();
+      });
+      child.stdin.on('error', () => {});
+      child.on('error', () => {});
+      child.once('close', () => {
+        lines.close();
+        if (fullscreenProbe !== child) return;
+        fullscreenProbe = null;
+        fullscreen = false;
+        applyRuntimeVisibility();
+      });
+    }
+  } else if (!needProbe && fullscreenProbe) {
+    const child = fullscreenProbe;
+    fullscreenProbe = null;
+    child.stdin?.end();
+    fullscreen = false;
+  }
+  applyRuntimeVisibility();
+}
+
+function applyRuntimeVisibility(): void {
+  runtimeState = { ...runtimeState, systemPaused: fullscreen || suspended };
+  const overlay = mainWindow;
+  const visible = !runtimeState.hidden && !runtimeState.systemPaused && !quitting;
+  if (overlay && !overlay.isDestroyed() && overlayReady) {
+    if (visible && !overlay.isVisible()) {
+      syncWindowBounds();
+      overlay.showInactive();
+    } else if (!visible && overlay.isVisible()) {
+      overlay.hide();
+    }
+  }
+  if ((!visible || !overlay || !overlayReady) && cursorTimer) {
+    clearInterval(cursorTimer);
+    cursorTimer = null;
+  } else if (visible && overlay && overlayReady && !cursorTimer) {
+    lastCursorX = lastCursorY = NaN;
+    cursorTimer = setInterval(() => {
+      if (wallpaperDialogOpen || overlay.isDestroyed() || !overlay.isVisible()) return;
+      const cursor = screen.getCursorScreenPoint();
+      const bounds = overlay.getBounds();
+      const x = cursor.x - bounds.x, y = cursor.y - bounds.y;
+      // Still sample stationary pointers over the live band because actors can pass underneath.
+      if (x === lastCursorX && y === lastCursorY && (runtimeState.paused || y < bounds.height * .55)) return;
+      lastCursorX = x;
+      lastCursorY = y;
+      overlay.webContents.send('snowscape:overlay-cursor', x, y);
+    }, 50);
+  }
+  broadcastRuntimeState();
 }
 
 function resolveAssetPath(...segments: string[]): string {
@@ -111,15 +189,7 @@ function togglePause(): SystemRuntimeState {
 
 function toggleHide(): SystemRuntimeState {
   runtimeState = { ...runtimeState, hidden: !runtimeState.hidden };
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (runtimeState.hidden) {
-      mainWindow.hide();
-    } else {
-      mainWindow.showInactive();
-      syncWindowBounds();
-    }
-  }
-  broadcastRuntimeState();
+  syncResourceState();
   return runtimeState;
 }
 
@@ -190,8 +260,7 @@ function refreshTrayMenu(): void {
 }
 
 function createTray(): void {
-  const iconPath = resolveAssetPath('build', 'icon.png');
-  const icon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
+  const icon = nativeImage.createFromPath(resolveAssetPath('build', 'icon.ico'));
   tray = new Tray(icon);
   tray.setToolTip('SnowScape — İnteraktif Kış Dünyası');
   tray.on('click', () => {
@@ -211,6 +280,7 @@ function createOverlayWindow(): void {
     y: metrics.y,
     width: metrics.width,
     height: metrics.height,
+    icon: resolveAssetPath('build', 'icon.ico'),
     transparent: true,
     frame: false,
     skipTaskbar: true,
@@ -248,9 +318,8 @@ function createOverlayWindow(): void {
   });
 
   mainWindow.once('ready-to-show', () => {
-    if (!runtimeState.hidden) {
-      mainWindow?.showInactive();
-    }
+    overlayReady = true;
+    applyRuntimeVisibility();
   });
 
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
@@ -259,15 +328,10 @@ function createOverlayWindow(): void {
     mainWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'));
   }
 
-  const overlay = mainWindow;
-  const cursorTimer = setInterval(() => {
-    if (wallpaperDialogOpen || overlay.isDestroyed() || !overlay.isVisible()) return;
-    const cursor = screen.getCursorScreenPoint();
-    const bounds = overlay.getBounds();
-    overlay.webContents.send('snowscape:overlay-cursor', cursor.x - bounds.x, cursor.y - bounds.y);
-  }, 50);
   mainWindow.on('closed', () => {
-    clearInterval(cursorTimer);
+    if (cursorTimer) clearInterval(cursorTimer);
+    cursorTimer = null;
+    overlayReady = false;
     mainWindow = null;
   });
 }
@@ -281,11 +345,13 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('snowscape:save-state', (_event, nextState: SnowScapeState) => {
+    const previousSettings = cachedState?.settings;
     cachedState = nextState;
     approvedWallpaperPath = nextState.settings.customWallpaperPath;
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(flushState, 250);
-    refreshTrayMenu();
+    saveTimer ??= setTimeout(flushState, 250);
+    if (previousSettings?.pauseOnFullscreen !== nextState.settings.pauseOnFullscreen) syncResourceState();
+    else if (previousSettings?.autoStart !== nextState.settings.autoStart ||
+      previousSettings?.alwaysOnTop !== nextState.settings.alwaysOnTop) refreshTrayMenu();
     return true;
   });
 
@@ -362,6 +428,7 @@ if (!gotSingleInstance) {
   });
 
   app.whenReady().then(() => {
+    if (process.platform === 'win32') app.setAppUserModelId('com.snowscape.desktop');
     cachedState ??= loadPersistedState();
     approvedWallpaperPath = cachedState.settings.customWallpaperPath;
 
@@ -392,13 +459,32 @@ if (!gotSingleInstance) {
     registerIpcHandlers();
     createOverlayWindow();
     createTray();
+    syncResourceState();
 
     screen.on('display-metrics-changed', syncWindowBounds);
     screen.on('display-added', syncWindowBounds);
     screen.on('display-removed', syncWindowBounds);
+    powerMonitor.on('suspend', () => {
+      suspended = true;
+      flushState();
+      syncResourceState();
+    });
+    powerMonitor.on('resume', () => {
+      suspended = false;
+      syncWindowBounds();
+      syncResourceState();
+    });
   });
 
-  app.on('before-quit', flushState);
+  app.on('before-quit', () => {
+    quitting = true;
+    flushState();
+    syncResourceState();
+  });
+  app.on('will-quit', () => {
+    tray?.destroy();
+    tray = null;
+  });
 
   app.on('window-all-closed', () => {
     // Keep app controlled by explicit Quit in tray or HUD

@@ -10,6 +10,43 @@ import { DEFAULT_STATE } from '../shared/types.ts';
 import { ORNAMENT_COUNT, placeOrnament, sanitizeOrnaments, unlockOrnament } from '../shared/ornaments.ts';
 import { rollWinterReward, sanitizeWinterCollection, sanitizeSnowmanRewards, WINTER_REWARDS, REWARD_WEIGHTS } from '../shared/winterCollection.ts';
 import { planSleighFlight } from '../shared/sleighRoutes.ts';
+import { PERFORMANCE_PROFILES, resolvePerformanceProfile } from '../shared/performance.ts';
+
+test('Legacy performance settings resolve to the new profiles without changing snowfall mass', () => {
+  assert.equal(resolvePerformanceProfile({ targetFps: 30 }), 'low');
+  assert.equal(resolvePerformanceProfile({ targetFps: 60, lowPowerMode: true }), 'low');
+  assert.equal(resolvePerformanceProfile({ targetFps: 60 }), 'balanced');
+  assert.equal(resolvePerformanceProfile({ targetFps: 30, performanceProfile: 'high' }), 'high');
+  const low = new SnowEngine(900, 620), high = new SnowEngine(900, 620);
+  for (let i = 0; i < 240; i++) {
+    low.update(1 / 60, 100, 28, true, undefined, [], undefined, PERFORMANCE_PROFILES.low.flakes);
+    high.update(1 / 60, 100, 28, false, undefined, [], undefined, PERFORMANCE_PROFILES.high.flakes);
+  }
+  assert.ok(high.flakes.length > low.flakes.length);
+  assert.equal(low.getSnowMass(), high.getSnowMass());
+  const particles = new ParticleSystem();
+  particles.setBudget(PERFORMANCE_PROFILES.low.particles);
+  for (let i = 0; i < 16; i++) {
+    particles.emit('snow-puff', 0, 0, 500);
+    assert.equal(particles.particles.length, PERFORMANCE_PROFILES.low.particles);
+    particles.update(1, 0);
+    assert.equal(particles.particles.length, 0);
+  }
+  assert.equal(particles.pool.length, PERFORMANCE_PROFILES.low.particles);
+});
+
+test('Fixed-step rolling gives the same ball motion and pickup at 30 and 60 FPS', () => {
+  const simulate = (fps) => {
+    const snow = new SnowEngine(1000, 680);
+    const particles = new ParticleSystem();
+    const physics = new PhysicsWorld(1000, 680);
+    for (let x = 200; x < 800; x += 8) snow.addSnowAt(x, 12, 55);
+    const ball = physics.spawnBall(230, snow.getSurfaceY(230) - 18, 18, 5);
+    for (let step = 0; step < fps * 2; step++) physics.update(1 / fps, snow, particles);
+    return [ball.body.position.x, ball.body.position.y, ball.mass, snow.getSnowMass()];
+  };
+  assert.deepEqual(simulate(30), simulate(60));
+});
 
 test('Wider plow detects an obstacle beyond the previous nose and fully leaves after recovery', () => {
   const width = 960;

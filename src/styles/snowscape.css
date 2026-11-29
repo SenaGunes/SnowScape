@@ -79,6 +79,21 @@ body,
   transform: scale(0.97);
 }
 
+.dock-btn:not(.spawn-ball) {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: 0 0 32px;
+}
+
+.dock-btn:focus-visible, .chip-btn:focus-visible {
+  outline: 2px solid #55768a;
+  outline-offset: 2px;
+}
+
+.performance-row > div { display: flex; gap: 5px; flex-wrap: wrap; }
+.performance-row .chip-btn { padding-inline: 8px; }
+
 .snow-reserve-badge {
   font-size: 12px;
   font-weight: 600;
@@ -112,6 +127,7 @@ body,
   width: min(280px, calc(100vw - 32px));
   max-height: calc(100vh - 76px);
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 13px;
   z-index: 41;
 }
@@ -183,6 +199,7 @@ body,
   width: min(356px, calc(100vw - 36px));
   max-height: calc(100vh - 96px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px;
   z-index: 45;
 }

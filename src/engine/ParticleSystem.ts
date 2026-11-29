@@ -16,7 +16,14 @@ interface Particle {
 export class ParticleSystem {
   private smokeStamp: HTMLCanvasElement | null = null;
   private particles: Particle[] = [];
+  private readonly pool: Particle[] = [];
   private readonly maxParticles = 260;
+  private budget = this.maxParticles;
+
+  public setBudget(budget: number): void {
+    this.budget = Math.max(1, Math.min(this.maxParticles, budget));
+    while (this.particles.length > this.budget) this.pool.push(this.particles.pop()!);
+  }
 
   public emitPlowSpray(x: number, y: number, direction: number, loadRate: number): void {
     const depth = Math.min(1, loadRate / 45);
@@ -61,9 +68,7 @@ export class ParticleSystem {
     const chimneySmoke = kind === 'chimney-smoke';
     const smoke = kind === 'smoke' || chimneySmoke;
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= this.maxParticles) {
-        this.particles.shift();
-      }
+      const particle = (this.particles.length >= this.budget ? this.particles.shift() : this.pool.pop()) ?? {} as Particle;
       const angle = Math.random() * Math.PI * 2;
       const speed =
         smoke
@@ -72,44 +77,45 @@ export class ParticleSystem {
             ? 35 + Math.random() * 75
             : 18 + Math.random() * 45;
 
-      this.particles.push({
-        x,
-        y,
-        vx: kind === 'glint' ? Math.cos(angle) * 9 : smoke ? (Math.random() - 0.5) * 10 : Math.cos(angle) * speed,
-        vy:
+      particle.x = x;
+      particle.y = y;
+      particle.vx = kind === 'glint' ? Math.cos(angle) * 9 : smoke ? (Math.random() - 0.5) * 10 : Math.cos(angle) * speed;
+      particle.vy =
           kind === 'glint' ? 4
           : chimneySmoke ? -(11 + Math.random() * 9)
           : smoke
             ? -(14 + Math.random() * 14)
             : kind === 'sparkle'
               ? -Math.abs(Math.sin(angle) * speed) - 10
-              : Math.sin(angle) * speed - 18,
-        radius:
+              : Math.sin(angle) * speed - 18;
+      particle.radius =
           kind === 'glint' ? .65 + Math.random() * 1.2
           : smoke
             ? 1.6 + Math.random() * 2.2
             : kind === 'confetti'
               ? 3 + Math.random() * 2.5
-              : 2 + Math.random() * 2.8,
-        life: 0,
-        maxLife:
+              : 2 + Math.random() * 2.8;
+      particle.life = 0;
+      particle.maxLife =
           smoke
             ? 2.8 + Math.random() * 1.6
             : kind === 'confetti'
               ? 1.4 + Math.random() * 0.7
-              : 0.55 + Math.random() * 0.45,
-        color: colors[i % colors.length],
-        kind
-      });
+              : 0.55 + Math.random() * 0.45;
+      particle.color = colors[i % colors.length];
+      particle.kind = kind;
+      particle.pinprick = false;
+      this.particles.push(particle);
     }
   }
 
   public update(dt: number, windStrength: number): void {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
+    let active = 0;
+    for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
       p.life += dt;
       if (p.life >= p.maxLife) {
-        this.particles.splice(i, 1);
+        this.pool.push(p);
         continue;
       }
 
@@ -127,7 +133,9 @@ export class ParticleSystem {
 
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      this.particles[active++] = p;
     }
+    this.particles.length = active;
   }
 
   private getSmokeStamp(ctx: CanvasRenderingContext2D): HTMLCanvasElement {

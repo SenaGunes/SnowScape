@@ -42,6 +42,7 @@ export class PhysicsWorld {
   private dragOffsetY = 0;
   private dragVelX = 0;
   private dragVelY = 0;
+  private timeDebt = 0;
 
   constructor(width: number, height: number) {
     this.engine = Matter.Engine.create({
@@ -146,6 +147,7 @@ export class PhysicsWorld {
   }
 
   public syncSnowmen(sculptures: readonly { id: string; circles: readonly SnowCircle[] }[]): void {
+    if (sculptures.length === 0 && this.sculptures.size === 0) return;
     const present = new Set<string>();
     for (const { id, circles } of sculptures) {
       present.add(id);
@@ -226,14 +228,14 @@ export class PhysicsWorld {
     }
   }
 
-  public endDrag(): SnowballEntity | null {
+  public endDrag(throwBall = true): SnowballEntity | null {
     if (!this.dragTarget) return null;
     const ball = this.dragTarget;
     ball.isDragging = false;
     Matter.Body.setStatic(ball.body, false);
     Matter.Body.setVelocity(ball.body, {
-      x: Math.max(-14, Math.min(14, this.dragVelX)),
-      y: Math.max(-14, Math.min(14, this.dragVelY))
+      x: throwBall ? Math.max(-14, Math.min(14, this.dragVelX)) : 0,
+      y: throwBall ? Math.max(-14, Math.min(14, this.dragVelY)) : 0
     });
     this.dragTarget = null;
     return ball;
@@ -249,9 +251,20 @@ export class PhysicsWorld {
   }
 
   public update(dt: number, snowEngine: SnowEngine, particles: ParticleSystem): void {
-    const clampedDtMs = Math.min(33, Math.max(8, dt * 1000));
-    Matter.Engine.update(this.engine, clampedDtMs);
+    if (!this.balls.length) {
+      this.timeDebt = 0;
+      return;
+    }
+    const step = 1 / 60;
+    this.timeDebt = Math.min(3 * step, this.timeDebt + Math.max(0, dt));
+    while (this.timeDebt + 1e-8 >= step) {
+      this.timeDebt = Math.max(0, this.timeDebt - step);
+      this.step(step, snowEngine, particles);
+    }
+  }
 
+  private step(dt: number, snowEngine: SnowEngine, particles: ParticleSystem): void {
+    Matter.Engine.update(this.engine, dt * 1000);
     for (const ball of this.balls) {
       if (ball.isDragging) continue;
 

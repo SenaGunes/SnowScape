@@ -88,9 +88,10 @@ export class LivingWorld {
     precipitation = 0,
     trees: readonly WinterTree[] = [],
     sound?: SoundEngine,
-    animal?: WinterReward
+    animal?: WinterReward,
+    footprintLimit = 90
   ): void {
-    if (chimneys.length > 0) {
+    if (sceneryVisible && chimneys.length > 0) {
       this.smokeAccumulator += dt;
       const interval = .78 / chimneys.length;
       if (this.smokeAccumulator >= interval) {
@@ -114,7 +115,7 @@ export class LivingWorld {
     }
 
     for (const step of this.footprints) step.age += dt * (.25 + precipitation * 2.7);
-    while (this.footprints.length && (this.footprints[0].age >= 9 || this.footprints.length > 90)) this.footprints.shift();
+    while (this.footprints.length && (this.footprints[0].age >= 9 || this.footprints.length > footprintLimit)) this.footprints.shift();
 
     // Spawn max 2 cute ground critters periodically
     if (animal?.id !== this.animalId) {
@@ -192,6 +193,7 @@ export class LivingWorld {
       if (c.gait > .04) {
         c.x += c.dir * c.speed * c.gait * dt;
         if (c.gait > .45 && c.x > 0 && c.x < screenWidth && Math.floor(previous / 12) !== Math.floor(c.x / 12)) {
+          if (this.footprints.length >= footprintLimit) this.footprints.shift();
           this.footprints.push({ x: c.x, age: 0 });
         }
         if (c.pauseTimer === 0 && Math.random() < dt * 0.14) {
@@ -301,7 +303,9 @@ export class LivingWorld {
     ctx.restore();
     if (this.sleigh) this.drawSleigh(ctx, this.sleigh);
     for (const gift of this.gifts.boxes) this.drawGift(ctx, gift, theme);
-    for (const critter of this.critters) this.drawCritter(ctx, critter, screenHeight, snowEngine);
+    for (const critter of this.critters) {
+      if (critter.x >= -28 && critter.x <= ctx.canvas.clientWidth + 28) this.drawCritter(ctx, critter, screenHeight, snowEngine);
+    }
     for (const bird of this.birds) this.drawBird(ctx, bird);
   }
 
@@ -343,6 +347,7 @@ export class LivingWorld {
     ctx.globalAlpha = opacity;
     for (const offset of [0, -32, -60]) {
       const x = train.x + offset * train.dir;
+      if (x < -29 || x > width + 29) continue;
       ctx.save();
       ctx.translate(x, railY(x, width, height));
       ctx.rotate(Math.atan2(railY(x + 12, width, height) - railY(x - 12, width, height), 24));
