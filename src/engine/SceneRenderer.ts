@@ -254,21 +254,39 @@ export class SceneRenderer {
       ctx.fillRect(wx - .4, wy - 4, .8, 8);
       ctx.fillRect(wx - 4, wy - .4, 8, .8);
     }
-    // Each home gets a small, grounded architectural signature.
+    // Keep framing outside the illuminated panes so it reads in either light state.
     if (kind !== 'station') {
-      const leftPorch = kind === 'chalet';
-      const porchX = leftPorch ? -half + 4 : half - 17;
+      const porchX = kind === 'chalet' ? -17 : -8;
+      const porchWidth = kind === 'chalet' ? 34 : 16;
+      ctx.fillStyle = kind === 'house' ? '#829694' : '#A58A78';
+      for (const [wx, wy] of windows) {
+        ctx.fillRect(wx - 6, wy + 4.5, 12, 1.8);
+        if (kind === 'house') {
+          ctx.fillRect(wx - 7, wy - 5, 2, 10);
+          ctx.fillRect(wx + 5, wy - 5, 2, 10);
+        }
+      }
+      if (kind === 'chalet') {
+        ctx.fillStyle = '#A38B7B';
+        ctx.fillRect(-half, -wall + 1, width, 2);
+        ctx.fillRect(-half + 2, -wall + 3, 3, wall - 3);
+        ctx.fillRect(half - 5, -wall + 3, 3, wall - 3);
+      }
       ctx.fillStyle = '#A58A78';
-      ctx.fillRect(porchX, -5, 14, 3);
-      ctx.fillRect(porchX + 1, -2, 12, 2);
+      ctx.fillRect(porchX, -4, porchWidth, 3);
+      ctx.fillRect(-6, -1, 12, 2);
+      ctx.fillRect(-7, 1, 14, 1.5);
       ctx.fillStyle = '#8E786B';
-      ctx.fillRect(porchX + 1, -10, 1.5, 8);
-      ctx.fillRect(porchX + 11.5, -10, 1.5, 8);
-      ctx.strokeStyle = '#B9A18F';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(porchX + 1, -8); ctx.lineTo(porchX + 13, -8);
-      ctx.stroke();
+      if (kind === 'chalet') {
+        ctx.fillRect(porchX + 1, -9, 1.5, 6);
+        ctx.fillRect(-16, -8, 8, 1.4);
+        ctx.fillRect(8, -8, 8, 1.4);
+        ctx.fillRect(15, -9, 1.5, 6);
+      } else {
+        ctx.fillRect(-6, -15, 12, 2);
+        ctx.fillStyle = theme.cottageRoof;
+        ctx.fillRect(-6, -16, 12, 1.5);
+      }
       if (kind === 'cabin') {
         ctx.fillStyle = '#887365';
         for (let log = 0; log < 3; log++) {
@@ -327,41 +345,96 @@ export class SceneRenderer {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
-    // Cafe, deliberately low and compact so the open foreground remains free.
-    groundShadow(ctx, 41, .16);
+    const packedSnow = ctx.createLinearGradient(0, -18, 0, 26);
+    packedSnow.addColorStop(0, '#D3DFE3');
+    packedSnow.addColorStop(.64, '#E6EDF0');
+    packedSnow.addColorStop(1, '#F0F4F4');
+    ctx.fillStyle = packedSnow;
+    ctx.beginPath();
+    ctx.moveTo(-119, 7);
+    ctx.bezierCurveTo(-122, -7, -67, -16, -18, -17);
+    ctx.bezierCurveTo(42, -22, 116, -10, 123, 6);
+    ctx.bezierCurveTo(130, 17, 84, 29, 24, 26);
+    ctx.bezierCurveTo(-32, 30, -111, 23, -119, 7);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.66)';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-108, 15);
+    ctx.quadraticCurveTo(-72, 25, -34, 24);
+    ctx.moveTo(40, 25);
+    ctx.quadraticCurveTo(95, 24, 116, 14);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(-37, -3);
+    groundShadow(ctx, 56, .19);
     ctx.fillStyle = '#C8A892';
-    ctx.beginPath(); ctx.roundRect(-70, -24, 42, 24, 3); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(-70, -29, 62, 29, 3); ctx.fill();
+    ctx.fillStyle = '#B39480';
+    for (const board of [-26, -21, -16, -11, -6]) ctx.fillRect(-69, board, 60, .65);
     ctx.fillStyle = '#9A8580';
     ctx.beginPath();
-    ctx.moveTo(-76, -22); ctx.lineTo(-49, -41); ctx.lineTo(-22, -22); ctx.closePath(); ctx.fill();
+    ctx.moveTo(-76, -27); ctx.lineTo(-42, -49); ctx.lineTo(-3, -27); ctx.closePath(); ctx.fill();
     ctx.fillStyle = theme.snowHighlight;
     ctx.beginPath();
-    ctx.moveTo(-76, -24); ctx.quadraticCurveTo(-50, -43, -48, -42);
-    ctx.quadraticCurveTo(-39, -34, -22, -24); ctx.quadraticCurveTo(-48, -20, -76, -24); ctx.fill();
-    ctx.fillStyle = '#8C7368'; ctx.fillRect(-63, -15, 9, 15);
-    for (const wx of [-69, -42]) {
-      const glow = ctx.createRadialGradient(wx, -17, 1, wx, -17, 12);
+    ctx.moveTo(-76, -29); ctx.quadraticCurveTo(-47, -50, -42, -50);
+    ctx.quadraticCurveTo(-26, -41, -3, -29); ctx.quadraticCurveTo(-45, -25, -76, -29); ctx.fill();
+    ctx.fillStyle = '#8C7368'; ctx.fillRect(-43, -17, 9, 17);
+    ctx.fillStyle = '#E8BE83'; ctx.fillRect(-41, -15, 5, 6);
+    for (const wx of [-56, -22]) {
+      const glow = ctx.createRadialGradient(wx, -13, 2, wx, -13, 18);
       glow.addColorStop(0, 'rgba(255,207,121,.58)'); glow.addColorStop(1, 'rgba(255,207,121,0)');
-      ctx.fillStyle = glow; ctx.fillRect(wx - 12, -29, 24, 24);
-      ctx.fillStyle = '#FFE0A1'; ctx.fillRect(wx - 4, -20, 8, 7);
+      ctx.fillStyle = glow; ctx.fillRect(wx - 18, -31, 36, 36);
+      ctx.fillStyle = '#9A7E70'; ctx.fillRect(wx - 10, -19, 20, 14);
+      ctx.fillStyle = '#FFD692'; ctx.fillRect(wx - 9, -18, 18, 12);
+      ctx.fillStyle = '#FFF0BD'; ctx.fillRect(wx - 8, -17, 16, 4);
+      ctx.fillStyle = '#BA9574';
+      ctx.fillRect(wx - .5, -18, 1, 12);
+      ctx.fillRect(wx - 9, -10, 18, 1);
     }
     ctx.fillStyle = '#748B8B';
-    ctx.beginPath(); ctx.roundRect(-65, -31, 31, 5, 1.5); ctx.fill();
-    ctx.fillStyle = '#F7E9D1'; ctx.font = '4px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText('KIŞ KAFESİ', -49.5, -27.2);
-    // Central undecorated pine; ornament anchors are prepared but intentionally empty.
-    ctx.save(); ctx.translate(12, 0); ctx.scale(1.28, 1.28); this.paintTree(ctx, theme, .42, 1); ctx.restore();
-    for (const bx of [40, 64]) {
-      ctx.fillStyle = '#9A8374'; ctx.fillRect(bx, -8, 20, 2.4); ctx.fillRect(bx + 2, -6, 2, 6); ctx.fillRect(bx + 16, -6, 2, 6);
-      ctx.fillStyle = theme.snowHighlight; ctx.beginPath(); ctx.roundRect(bx - 1, -10, 22, 3, 1.5); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(-57, -35, 34, 6, 1.5); ctx.fill();
+    ctx.fillStyle = '#F7E9D1'; ctx.font = '4px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText('KIŞ KAFESİ', -40, -30.5);
+    ctx.fillStyle = '#C79E96';
+    ctx.beginPath(); ctx.moveTo(-66, -25); ctx.lineTo(-12, -25); ctx.lineTo(-8, -20);
+    ctx.quadraticCurveTo(-39, -16, -70, -20); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#EBD3C4'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let stripe = -62; stripe < -12; stripe += 7) {
+      ctx.moveTo(stripe, -24); ctx.lineTo(stripe + (stripe + 39) * .12, -20);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#A38773'; ctx.fillRect(-73, -2, 68, 4);
+    ctx.fillStyle = '#BBA18C'; ctx.fillRect(-51, 2, 25, 2); ctx.fillRect(-53, 4, 29, 1.8);
+    ctx.fillStyle = theme.snowFill; ctx.fillRect(-72, -3, 15, 1.5); ctx.fillRect(-22, -3, 16, 1.5);
+    ctx.restore();
+
+    const pineScale = 1.28 * 1.4;
+    ctx.save();
+    ctx.translate(12, 0);
+    groundShadow(ctx, 44, .23);
+    ctx.scale(pineScale * 1.07, pineScale);
+    this.paintTree(ctx, theme, .57, 2);
+    ctx.restore();
+    for (const [bx, by, angle] of [[61, -4, -.06], [82, 12, .09]]) {
+      ctx.save(); ctx.translate(bx, by); ctx.rotate(angle);
+      groundShadow(ctx, 15, .17);
+      ctx.fillStyle = '#9A8374'; ctx.fillRect(-11, -11, 22, 3); ctx.fillRect(-11, -6, 22, 2.7);
+      ctx.fillRect(-8, -10, 2, 10); ctx.fillRect(6, -10, 2, 10);
+      ctx.fillStyle = theme.snowHighlight; ctx.beginPath(); ctx.roundRect(-12, -7, 24, 2.5, 1.25); ctx.fill();
+      ctx.restore();
+    }
+    for (const [lx, ly] of [[-88, 12], [105, 1]]) {
+      this.drawLamp(ctx, lx, ly, .88);
+      this.lamps.push({ x: x + lx * scale, y: y + (ly - 18 * .88) * scale });
     }
     ctx.restore();
-    this.plazaOrnamentSlots = [
-      { x: x + 7 * scale, y: y - 55 * scale, branch: 0 },
-      { x: x - 1 * scale, y: y - 41 * scale, branch: 1 },
-      { x: x + 23 * scale, y: y - 35 * scale, branch: 1 },
-      { x: x - 10 * scale, y: y - 24 * scale, branch: 2 },
-      { x: x + 32 * scale, y: y - 20 * scale, branch: 2 }
-    ];
+    this.plazaOrnamentSlots = [[-5, -55, 0], [-13, -41, 1], [11, -35, 1], [-22, -24, 2], [20, -20, 2]]
+      .map(([dx, dy, branch]) => ({
+        x: x + (12 + dx * 1.4 * 1.07) * scale, y: y + dy * 1.4 * scale, branch
+      }));
   }
 
   private drawVillageWindows(ctx: CanvasRenderingContext2D): void {
@@ -396,22 +469,19 @@ export class SceneRenderer {
     ctx.lineWidth = Math.max(3, Math.min(8, width * .004));
     ctx.strokeStyle = 'rgba(144,164,181,.28)';
     ctx.beginPath();
-    ctx.moveTo(x(.204), y(.26));
+    ctx.moveTo(x(.173), y(.279));
     ctx.bezierCurveTo(x(.243), y(.15), x(.289), y(.13), x(.367), y(.16));
-    ctx.moveTo(x(.39), y(.17));
     ctx.bezierCurveTo(x(.46), y(.22), x(.505), y(.12), x(.58), y(.19));
-    ctx.moveTo(x(.603), y(.21));
-    ctx.bezierCurveTo(x(.668), y(.29), x(.72), y(.20), x(.767), y(.36));
+    ctx.bezierCurveTo(x(.668), y(.29), x(.72), y(.20), x(.764), y(.372));
     ctx.moveTo(x(.488), y(.185));
     ctx.quadraticCurveTo(x(.55), y(.29), x(.548), y(.35));
-    ctx.moveTo(x(.547), y(.39));
-    ctx.quadraticCurveTo(x(.537), y(.445), x(.55), y(.48));
+    ctx.quadraticCurveTo(x(.541), y(.40), x(.515), y(.35));
     ctx.moveTo(x(.515), y(.35));
     ctx.bezierCurveTo(x(.46), y(.30), x(.37), y(.26), x(.282), y(.277));
     ctx.moveTo(x(.515), y(.35));
     ctx.bezierCurveTo(x(.60), y(.31), x(.69), y(.30), x(.764), y(.372));
     ctx.moveTo(x(.515), y(.35));
-    ctx.bezierCurveTo(x(.53), y(.48), x(.54), y(.62), x(.548), y(.72));
+    ctx.bezierCurveTo(x(.564), y(.43), x(.57), y(.49), x(.548) + 27, railY(x(.548), width, height) + 3);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(251,252,253,.56)';
     ctx.lineWidth *= .48;
@@ -580,7 +650,7 @@ export class SceneRenderer {
     for (const [x, depth, lean] of [[.146,.231,.09],[.233,.356,-.045],[.788,.289,.08],[.855,.291,-.07]]) {
       this.drawFence(near, w * x, h - unit * depth, houseScale * .90, lean);
     }
-    for (const [x, depth] of [[.211,.24],[.299,.142],[.493,.179],[.549,.422],[.742,.329],[.832,.266]]) {
+    for (const [x, depth] of [[.211,.24],[.299,.142],[.742,.329],[.832,.266]]) {
       this.drawLamp(near, w * x, h - unit * depth, houseScale * .88);
       this.lamps.push({ x: w * x, y: h - unit * depth - 18 * houseScale * .88 });
     }

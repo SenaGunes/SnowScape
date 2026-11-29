@@ -58,6 +58,7 @@ export class LivingWorld {
   private trainCooldown = 9;
   private nextCritter = 0;
   private smokeAccumulator = 0;
+  private nextChimney = 0;
   private birdCooldown = 7;
 
   public update(
@@ -72,13 +73,17 @@ export class LivingWorld {
     precipitation = 0,
     trees: readonly WinterTree[] = []
   ): void {
-    // Always emit cozy chimney smoke even if extra critters are minimal
-    this.smokeAccumulator += dt;
-    if (this.smokeAccumulator >= 0.78 && chimneys.length > 0) {
-      this.smokeAccumulator = 0;
-      for (const c of chimneys) {
-        particles.emit('smoke', c.x, c.y - 2, 1, ['#FAF8FF']);
+    if (chimneys.length > 0) {
+      this.smokeAccumulator += dt;
+      const interval = .78 / chimneys.length;
+      if (this.smokeAccumulator >= interval) {
+        this.smokeAccumulator -= interval;
+        const chimney = chimneys[this.nextChimney % chimneys.length];
+        this.nextChimney = (this.nextChimney + 1) % chimneys.length;
+        particles.emit('chimney-smoke', chimney.x, chimney.y - 2, 1);
       }
+    } else {
+      this.smokeAccumulator = 0;
     }
 
     if (!enabled) {
