@@ -1,5 +1,22 @@
 # Değişiklik Günlüğü
 
+## [1.6.0] — 2026-11-29
+
+### Living Winter Village
+
+- Yedi ev ve tren istasyonu; veranda, merdiven, odun yığını, posta kutusu, çit, küçük bahçe ve giriş ayak izleriyle birbirinden ayrıştırıldı.
+- 22 pencerenin sıcak ışığı, düşük maliyetli önbellek dokusuyla birbirinden bağımsız açılıp kapanır. Mevcut rüzgâra duyarlı baca dumanı ve dinamik çatı karı korunur.
+- Köy merkezine çevreyle aynı Canvas illüstrasyon dilinde kafe, banklar, lambalar ve süslenmemiş büyük çam yerleştirildi. Aşama 3 için beş boş süs bağlantı noktası hazırlandı; bu sürümde süs ve hediye bağlantısı eklenmedi.
+- Ev, meydan ve istasyonu bağlayan organik, kısmen karla örtülü patikalar; bahçeler, kuş evleri ve yemlikler eklendi. Ön plandaki kar topu, kardan adam ve küreme çalışma alanı açık bırakıldı.
+- Tavşan ve yeni pastel geyik sakin zemin rotalarında ayak izi bırakır. Küçük kuşlar seyrek aralıklarla orta/ön plan ağaçlarına konup yeniden sahneden ayrılır.
+- Rüzgâr, mevcut ağaç karı ve sallama fiziğini değiştirmeden ağaçlara çok hafif bir çevresel salınım verir.
+
+### Koruma ve performans
+
+- Aşama 1 başlangıcı `stage-2-base-v1.5.0` Git etiketiyle güvence altına alındı.
+- Kar kütlesi, hava, çatı/dal aktarımı, kar topu ve sıralı küreme mekanikleri değiştirilmedi; mevcut 19 motor testi regresyon denetimi olarak korundu.
+- Pencere ışık haleleri her karede gradyan üretmek yerine tek bir önbellek damgasını paylaşır.
+
 ## [1.5.0] — 2026-11-29
 
 - Kar ve Fizik ayarlarına otomatik, hafif, lapa lapa, rüzgârlı ve yoğun kar seçimleri eklendi. Geçişler kademeli, fiziksel birikim düşük güç modundaki çizim bütçesinden bağımsızdır.

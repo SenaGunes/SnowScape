@@ -35,6 +35,13 @@ function ridgeYAt(x: number, ridge: ReturnType<typeof hillRidge>): number {
 
 export interface ChimneyAnchor { x: number; y: number }
 
+interface VillageWindow { x: number; y: number; scale: number; phase: number; lit: boolean; nextChange: number }
+
+interface VillageHouse {
+  id: string;
+  windows: VillageWindow[];
+}
+
 export class SceneRenderer {
   private distant = document.createElement('canvas');
   private foreground = document.createElement('canvas');
@@ -42,12 +49,44 @@ export class SceneRenderer {
   private wallpaperUrl: string | null = null;
   private key = '';
   private treeStamps = new Map<number, HTMLCanvasElement>();
+  private windowGlowStamp: HTMLCanvasElement | null = null;
   public readonly roofSnow = new RoofSnow();
   public lamps: { x: number; y: number }[] = [];
   private roofGeometry: Omit<SnowRoof, 'mass'>[] = [];
   private chimneys: ChimneyAnchor[] = [];
   private enabled = false;
+  private houses: VillageHouse[] = [];
+  private elapsed = 0;
+  private breeze = 0;
+  /** Reserved attachment points for the Stage 3 tree ornaments. */
+  public plazaOrnamentSlots: { x: number; y: number; branch: number }[] = [];
   public readonly treeSnow = new TreeSnow();
+
+  public getVillageSnapshot() {
+    const windows = this.houses.flatMap((house) => house.windows);
+    return {
+      houses: this.houses.length,
+      windows: windows.length,
+      litWindows: windows.filter((window) => window.lit).length,
+      ornamentSlots: this.plazaOrnamentSlots.length,
+      ornamentsInstalled: 0,
+      lamps: this.lamps.length,
+      chimneys: this.chimneys.length
+    };
+  }
+
+  public update(dt: number, windStrength = 0): void {
+    this.elapsed += dt;
+    this.breeze += (Math.max(-1, Math.min(1, windStrength / 20)) - this.breeze) * Math.min(1, dt * .7);
+    for (const house of this.houses) {
+      for (const window of house.windows) {
+        window.nextChange -= dt;
+        if (window.nextChange > 0) continue;
+        window.lit = !window.lit;
+        window.nextChange = window.lit ? 16 + window.phase * 23 : 4 + window.phase * 11;
+      }
+    }
+  }
 
   public hitTree(x: number, y: number): WinterTree | undefined {
     return this.enabled ? this.treeSnow.hit(x, y) : undefined;
@@ -102,7 +141,8 @@ export class SceneRenderer {
     ctx.save();
     ctx.translate(tree.x, tree.y);
     ctx.scale(tree.scale * tree.width, tree.scale);
-    ctx.rotate(0.023 * tree.snow / 96 + Math.sin(tree.sway * 24) * tree.sway * tree.impulse * 0.22);
+    ctx.rotate(0.023 * tree.snow / 96 + Math.sin(tree.sway * 24) * tree.sway * tree.impulse * 0.22
+      + Math.sin(this.elapsed * .72 + tree.x * .008) * this.breeze * .008);
     ctx.drawImage(stamp, -28, -68, 56, 78);
     ctx.restore();
   }
@@ -144,7 +184,7 @@ export class SceneRenderer {
     }
   }
 
-  private drawHouse(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, theme: ThemePalette, kind: Building): void {
+  private drawHouse(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, scale: number, theme: ThemePalette, kind: Building): void {
     const width = { cabin: 43, chalet: 53, house: 39, station: 78 }[kind];
     const wall = { cabin: 24, chalet: 25, house: 43, station: 23 }[kind];
     const rise = { cabin: 23, chalet: 35, house: 22, station: 16 }[kind];
@@ -204,20 +244,47 @@ export class SceneRenderer {
     const windows = kind === 'house' ? [[-11,-14],[10,-14],[-11,-33],[10,-33]]
       : kind === 'station' ? [[-27,-14],[-15,-14],[15,-14],[27,-14]] : [[-13,-14],[13,-14]];
     for (const [wx, wy] of windows) {
-      const light = ctx.createRadialGradient(wx, wy, 2, wx, wy, 12);
-      light.addColorStop(0, 'rgba(255,189,80,.62)');
-      light.addColorStop(1, 'rgba(255,192,85,0)');
-      ctx.fillStyle = light;
-      ctx.fillRect(wx - 12, wy - 12, 24, 24);
       ctx.fillStyle = '#AB8767';
       ctx.fillRect(wx - 5, wy - 5, 10, 10);
-      ctx.fillStyle = '#FFD38A';
+      ctx.fillStyle = '#AAB8B7';
       ctx.fillRect(wx - 4, wy - 4, 8, 8);
-      ctx.fillStyle = '#FFF2C3';
+      ctx.fillStyle = '#DDE4DF';
       ctx.fillRect(wx - 3.5, wy - 3.5, 7, 3);
       ctx.fillStyle = '#B8936D';
       ctx.fillRect(wx - .4, wy - 4, .8, 8);
       ctx.fillRect(wx - 4, wy - .4, 8, .8);
+    }
+    // Each home gets a small, grounded architectural signature.
+    if (kind !== 'station') {
+      const leftPorch = kind === 'chalet';
+      const porchX = leftPorch ? -half + 4 : half - 17;
+      ctx.fillStyle = '#A58A78';
+      ctx.fillRect(porchX, -5, 14, 3);
+      ctx.fillRect(porchX + 1, -2, 12, 2);
+      ctx.fillStyle = '#8E786B';
+      ctx.fillRect(porchX + 1, -10, 1.5, 8);
+      ctx.fillRect(porchX + 11.5, -10, 1.5, 8);
+      ctx.strokeStyle = '#B9A18F';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(porchX + 1, -8); ctx.lineTo(porchX + 13, -8);
+      ctx.stroke();
+      if (kind === 'cabin') {
+        ctx.fillStyle = '#887365';
+        for (let log = 0; log < 3; log++) {
+          ctx.beginPath();
+          ctx.roundRect(-half - 5 + log * 3, -3 - (log % 2) * 3, 8, 2.4, 1.2);
+          ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = '#9A8170';
+        ctx.fillRect(half + 5, -11, 1.4, 11);
+        ctx.beginPath();
+        ctx.roundRect(half + 1, -13, 9, 5, 1.5);
+        ctx.fill();
+        ctx.fillStyle = '#F3F5F3';
+        ctx.fillRect(half + 1, -13, 9, 1.4);
+      }
     }
     if (kind === 'station') {
       ctx.fillStyle = '#71898C';
@@ -242,8 +309,83 @@ export class SceneRenderer {
       ctx.stroke();
     }
     ctx.restore();
+    this.houses.push({ id, windows: windows.map(([wx, wy], index) => ({
+      x: x + wx * scale,
+      y: y + wy * scale,
+      scale,
+      phase: ((id.charCodeAt(0) + index * 7) % 13) / 13,
+      lit: (id.charCodeAt(id.length - 1) + index) % 3 !== 0,
+      nextChange: 6 + ((id.charCodeAt(0) + index * 11) % 19)
+    })) });
     if (kind !== 'station') this.roofGeometry.push({ x, y: y - wall * scale, width: roof * scale, height: rise * scale });
     if (kind !== 'station') this.chimneys.push({ x: x + chimneyX * scale, y: y + chimneyTop * scale });
+  }
+
+  private drawPlaza(ctx: CanvasRenderingContext2D, w: number, h: number, unit: number, theme: ThemePalette, scale: number): void {
+    const x = w * .515;
+    const y = h - unit * .35;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    // Cafe, deliberately low and compact so the open foreground remains free.
+    groundShadow(ctx, 41, .16);
+    ctx.fillStyle = '#C8A892';
+    ctx.beginPath(); ctx.roundRect(-70, -24, 42, 24, 3); ctx.fill();
+    ctx.fillStyle = '#9A8580';
+    ctx.beginPath();
+    ctx.moveTo(-76, -22); ctx.lineTo(-49, -41); ctx.lineTo(-22, -22); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = theme.snowHighlight;
+    ctx.beginPath();
+    ctx.moveTo(-76, -24); ctx.quadraticCurveTo(-50, -43, -48, -42);
+    ctx.quadraticCurveTo(-39, -34, -22, -24); ctx.quadraticCurveTo(-48, -20, -76, -24); ctx.fill();
+    ctx.fillStyle = '#8C7368'; ctx.fillRect(-63, -15, 9, 15);
+    for (const wx of [-69, -42]) {
+      const glow = ctx.createRadialGradient(wx, -17, 1, wx, -17, 12);
+      glow.addColorStop(0, 'rgba(255,207,121,.58)'); glow.addColorStop(1, 'rgba(255,207,121,0)');
+      ctx.fillStyle = glow; ctx.fillRect(wx - 12, -29, 24, 24);
+      ctx.fillStyle = '#FFE0A1'; ctx.fillRect(wx - 4, -20, 8, 7);
+    }
+    ctx.fillStyle = '#748B8B';
+    ctx.beginPath(); ctx.roundRect(-65, -31, 31, 5, 1.5); ctx.fill();
+    ctx.fillStyle = '#F7E9D1'; ctx.font = '4px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText('KIŞ KAFESİ', -49.5, -27.2);
+    // Central undecorated pine; ornament anchors are prepared but intentionally empty.
+    ctx.save(); ctx.translate(12, 0); ctx.scale(1.28, 1.28); this.paintTree(ctx, theme, .42, 1); ctx.restore();
+    for (const bx of [40, 64]) {
+      ctx.fillStyle = '#9A8374'; ctx.fillRect(bx, -8, 20, 2.4); ctx.fillRect(bx + 2, -6, 2, 6); ctx.fillRect(bx + 16, -6, 2, 6);
+      ctx.fillStyle = theme.snowHighlight; ctx.beginPath(); ctx.roundRect(bx - 1, -10, 22, 3, 1.5); ctx.fill();
+    }
+    ctx.restore();
+    this.plazaOrnamentSlots = [
+      { x: x + 7 * scale, y: y - 55 * scale, branch: 0 },
+      { x: x - 1 * scale, y: y - 41 * scale, branch: 1 },
+      { x: x + 23 * scale, y: y - 35 * scale, branch: 1 },
+      { x: x - 10 * scale, y: y - 24 * scale, branch: 2 },
+      { x: x + 32 * scale, y: y - 20 * scale, branch: 2 }
+    ];
+  }
+
+  private drawVillageWindows(ctx: CanvasRenderingContext2D): void {
+    if (!this.windowGlowStamp) {
+      const stamp = document.createElement('canvas');
+      stamp.width = stamp.height = 40;
+      const paint = stamp.getContext('2d')!;
+      const glow = paint.createRadialGradient(20, 20, 1, 20, 20, 19);
+      glow.addColorStop(0, 'rgba(255,221,144,.70)');
+      glow.addColorStop(1, 'rgba(255,196,92,0)');
+      paint.fillStyle = glow; paint.fillRect(0, 0, 40, 40);
+      this.windowGlowStamp = stamp;
+    }
+    ctx.save();
+    for (const house of this.houses) for (const window of house.windows) {
+      if (!window.lit) continue;
+      const pulse = .93 + Math.sin(this.elapsed * .45 + window.phase * 8) * .07;
+      const radius = 13 * window.scale;
+      ctx.globalAlpha = pulse;
+      ctx.drawImage(this.windowGlowStamp, window.x - radius, window.y - radius, radius * 2, radius * 2);
+      ctx.fillStyle = '#FFD895';
+      ctx.fillRect(window.x - 3.7 * window.scale, window.y - 3.7 * window.scale, 7.4 * window.scale, 7.4 * window.scale);
+    }
+    ctx.restore();
   }
 
   private drawPaths(ctx: CanvasRenderingContext2D, width: number, height: number, band: number): void {
@@ -264,6 +406,12 @@ export class SceneRenderer {
     ctx.quadraticCurveTo(x(.55), y(.29), x(.548), y(.35));
     ctx.moveTo(x(.547), y(.39));
     ctx.quadraticCurveTo(x(.537), y(.445), x(.55), y(.48));
+    ctx.moveTo(x(.515), y(.35));
+    ctx.bezierCurveTo(x(.46), y(.30), x(.37), y(.26), x(.282), y(.277));
+    ctx.moveTo(x(.515), y(.35));
+    ctx.bezierCurveTo(x(.60), y(.31), x(.69), y(.30), x(.764), y(.372));
+    ctx.moveTo(x(.515), y(.35));
+    ctx.bezierCurveTo(x(.53), y(.48), x(.54), y(.62), x(.548), y(.72));
     ctx.stroke();
     ctx.strokeStyle = 'rgba(251,252,253,.56)';
     ctx.lineWidth *= .48;
@@ -325,10 +473,49 @@ export class SceneRenderer {
     ctx.restore();
   }
 
+  private drawBirdhouse(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, feeder = false): void {
+    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+    ctx.strokeStyle = '#927B6D'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -22); ctx.stroke();
+    ctx.fillStyle = '#B99A82';
+    if (feeder) {
+      ctx.beginPath(); ctx.roundRect(-6, -24, 12, 5, 1.5); ctx.fill();
+      ctx.fillStyle = '#F2F1EA'; ctx.beginPath(); ctx.ellipse(0, -24, 7, 1.8, 0, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.roundRect(-5, -31, 10, 10, 1.5); ctx.fill();
+      ctx.fillStyle = '#8B7468'; ctx.beginPath(); ctx.moveTo(-7, -30); ctx.lineTo(0, -37); ctx.lineTo(7, -30); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#67767A'; ctx.beginPath(); ctx.arc(0, -26.5, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#F3F5F3'; ctx.beginPath(); ctx.moveTo(-7, -31); ctx.lineTo(0, -38); ctx.lineTo(7, -31); ctx.quadraticCurveTo(0, -33, -7, -31); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawGarden(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number): void {
+    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+    for (const [dx, size, color] of [[-9,7,'#91AAA3'],[0,10,'#789A91'],[10,6,'#A3B5AC']] as const) {
+      ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(dx, -size * .42, size, size * .58, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#F4F6F4'; ctx.beginPath(); ctx.ellipse(dx, -size * .78, size * .85, size * .28, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawEntryFootprints(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, direction: number): void {
+    ctx.save(); ctx.fillStyle = 'rgba(137,158,169,.34)';
+    for (let i = 0; i < 5; i++) {
+      const px = x + direction * i * 6 * scale;
+      const py = y + i * 2.1 * scale;
+      ctx.beginPath(); ctx.ellipse(px, py, 1.6 * scale, .75 * scale, direction * .23, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   private rebuild(w: number, h: number, theme: ThemePalette): void {
     this.chimneys = [];
     this.lamps = [];
     this.roofGeometry = [];
+    const previousLights = new Map(this.houses.flatMap((house) => house.windows.map((window, i) => [`${house.id}:${i}`, window] as const)));
+    this.houses = [];
+    this.plazaOrnamentSlots = [];
     this.treeStamps.clear();
     const unit = landscapeBand(h);
     this.layerTop = Math.max(0, Math.floor(h - unit * 1.13 - 15));
@@ -349,7 +536,7 @@ export class SceneRenderer {
     }
 
     const houseScale = Math.min(1.1, Math.max(.48, Math.min(h / 720, w / 980)));
-    this.drawHouse(far, w * .548, railY(w * .548, w, h) - 7, houseScale * .96, theme, 'station');
+    this.drawHouse(far, 'station', w * .548, railY(w * .548, w, h) - 7, houseScale * .96, theme, 'station');
     far.lineCap = 'round';
     for (const [offset, color, thickness] of [[3, '#B9CBD4', 7], [5, '#A7B6BD', 1], [0, '#98AAB5', 1]] as const) {
       far.strokeStyle = color;
@@ -374,13 +561,22 @@ export class SceneRenderer {
     this.drawHill(near, w, h, .30, .23, '#F4F6F5', '#DBE8EE');
     this.drawPaths(near, w, h, unit);
     const village = [
-      [.119,.349,.74,'cabin'], [.173,.279,1.02,'chalet'], [.225,.379,.85,'house'],
-      [.282,.277,.74,'cabin'], [.764,.372,1.04,'house'], [.818,.306,.86,'chalet'],
-      [.889,.35,.72,'cabin']
+      ['west-cabin',.119,.349,.74,'cabin'], ['west-chalet',.173,.279,1.02,'chalet'], ['west-house',.225,.379,.85,'house'],
+      ['hill-cabin',.282,.277,.74,'cabin'], ['east-house',.764,.372,1.04,'house'], ['east-chalet',.818,.306,.86,'chalet'],
+      ['east-cabin',.889,.35,.72,'cabin']
     ] as const;
-    for (const [x, depth, scale, kind] of [...village].sort((a, b) => b[1] - a[1])) {
-      this.drawHouse(near, w * x, h - unit * depth, houseScale * scale, theme, kind);
+    for (const [id, x, depth, scale, kind] of [...village].sort((a, b) => b[2] - a[2])) {
+      this.drawHouse(near, id, w * x, h - unit * depth, houseScale * scale, theme, kind);
     }
+    this.drawPlaza(near, w, h, unit, theme, houseScale);
+    for (const [x, depth, scale] of [[.105,.315,.72],[.257,.253,.62],[.795,.35,.78],[.905,.327,.67]] as const) {
+      this.drawGarden(near, w * x, h - unit * depth, houseScale * scale);
+    }
+    for (const [x, depth, direction] of [[.119,.349,1],[.173,.279,-1],[.225,.379,1],[.764,.372,-1],[.818,.306,1]] as const) {
+      this.drawEntryFootprints(near, w * x, h - unit * depth + 2, houseScale, direction);
+    }
+    this.drawBirdhouse(near, w * .071, h - unit * .37, houseScale * .76);
+    this.drawBirdhouse(near, w * .928, h - unit * .40, houseScale * .82, true);
     for (const [x, depth, lean] of [[.146,.231,.09],[.233,.356,-.045],[.788,.289,.08],[.855,.291,-.07]]) {
       this.drawFence(near, w * x, h - unit * depth, houseScale * .90, lean);
     }
@@ -389,6 +585,10 @@ export class SceneRenderer {
       this.lamps.push({ x: w * x, y: h - unit * depth - 18 * houseScale * .88 });
     }
     this.roofSnow.layout(this.roofGeometry);
+    for (const house of this.houses) house.windows.forEach((window, i) => {
+      const old = previousLights.get(`${house.id}:${i}`);
+      if (old) { window.lit = old.lit; window.nextChange = old.nextChange; }
+    });
   }
 
   public hitRoof(x: number, y: number) {
@@ -446,6 +646,7 @@ export class SceneRenderer {
     ctx.save();
     ctx.globalAlpha = this.sceneryAlpha(opacity);
     ctx.drawImage(this.foreground, 0, this.layerTop);
+    this.drawVillageWindows(ctx);
     for (const roof of this.roofSnow.roofs) {
       if (roof.mass < 2) continue;
       ctx.strokeStyle = theme.snowHighlight;

@@ -1,0 +1,33 @@
+
+7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+
+Scanning the drive for archives:
+1 file, 82443343 bytes (79 MiB)
+
+Testing archive: release\SnowScape-Setup-1.6.0-x64.exe
+
+WARNINGS:
+There are data after the end of archive
+
+--
+Path = release\SnowScape-Setup-1.6.0-x64.exe
+Type = 7z
+WARNINGS:
+There are data after the end of archive
+Offset = 136123
+Physical Size = 81944455
+Tail Size = 362765
+Headers Size = 1444
+Method = LZMA2:20 LZMA:20 BCJ2
+Solid = -
+Blocks = 73
+
+Everything is Ok
+
+Archives with Warnings: 1
+
+Warnings: 1
+Folders: 2
+Files: 73
+Size:       287237793
+Compressed: 82443343

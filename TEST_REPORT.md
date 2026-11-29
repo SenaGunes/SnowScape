@@ -145,3 +145,22 @@ Windows 10 x64 / Electron 33.4.11, 1853 × 1080 çalışma alanı. Testler geçi
 
 - Son paketli uygulama ve Portable Windows açılış, kapanış, kayıt geri yükleme ve manuel hava modu doğrulamalarını geçti. Paketli uygulama 59,9 FPS, Portable 54,7 FPS ölçtü. Her iki EXE 7-Zip bütünlük testini sıfır koduyla tamamladı ve birer arşiv uyarısı verdi. NSIS sihirbazı ve Windows 11 çalıştırılmadı.
 - Paketli sahnenin beş saniyelik Windows sayaç örneğinde dört sürecin toplam çalışma kümesi 371,9 MiB, sistem işlemcisine oranlanan CPU kullanımı %10,8 idi. Uygulama süreçlerinin en yoğun GPU motoru ortalamada %39,0 ve tepe değerde %44,8 ölçüldü. Chromium, Canvas ve GPU birleştirme özelliklerini etkin bildirdi. Bu değerler kısa bir örnektir.
+
+## 1.6.0 — Aşama 2, Living Winter Village
+
+Doğrulama Windows 10 x64 (19045), Electron 33.4.11 ve 1853 × 1080 çalışma alanında, geçici kullanıcı profilleriyle yapıldı. Başlangıç sürümü Git'te `stage-2-base-v1.5.0` etiketiyle güvence altına alındı.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Tip ve motor regresyonları | `npm run typecheck` geçti. 19/19 motor testi; kar kütlesi, hava geçişleri, çatı/dal aktarımı, kar topu tüketimi, küreme sırası ve engel kurtarmasını yeniden doğruladı. |
+| Yaşayan evler | Canlı sahnede yedi ev ve bir istasyon, toplam 22 pencere izlendi. Işıklı pencere sayısı bağımsız zamanlayıcılarla 2–22 arasında değişti. Yedi baca duman üretmeye devam etti; çatı tıklamasında kar 23,4'ten 4,7'ye inerken yer derinliği 26,6'dan 29,1'e çıktı. |
+| Meydan altyapısı | Kafe, banklar, lambalar ve merkez çamı çizildi. Aşama 3 için beş bağlantı noktası mevcut, takılı süs sayısı sıfır olarak doğrulandı. |
+| Orman canlıları | Bir kuşun ağaca uçup konması ile tavşan ve geyik rotaları gerçek çizim döngüsünde gözlendi. Zemin canlıları hareket ederken kar yüzeyini takip etti ve geçici iz üretti. |
+| Ağaç ve kar regresyonu | Ağaç sallamada dal karı 32,3'ten 12,6'ya, altındaki zemin 26,8'den 29,2'ye değişti ve aynı kar kar topu için kullanılabildi. Rüzgâr salınımı dal karı miktarını değiştirmedi. |
+| Akıllı küreme | İlk araç daha yoğun sağ bölgeyi, ikinci araç daha sonra sol bölgeyi temizledi. İkisi de karı yığına dönüştürüp kendi çıkış kenarının dışına çıktı. Örnek sağ bölge 61,0'dan 45,8'e inerken yığın 27,5'ten 78,0'a yükseldi. |
+| Yerleşim ve saydamlık | 1366 × 768, 1600 × 900 ve 2560 × 1440 sanal görünüm ölçülerinde Canvas görünümle bire bir yeniden boyutlandı. Üst alan alfa değeri sıfır kaldı; özel duvar kâğıdı örnek rengi ve sahne opaklığı korundu. |
+| Kayıt ve Windows davranışı | Eski kardan adam, hava ayarı, hediye koleksiyonu ve kişiselleştirme kartları yeniden açılışta geri yüklendi. Duraklatmada çizilen kare sıfırdı. Paketli uygulama ve Portable iki kez açılıp kapatıldı; sonrasında kalan SnowScape süreci sayısı sıfırdı. |
+
+Canlı yoğun sahne örneği 59,8 FPS (p95 17,3 ms), 30 FPS modu 30,0 FPS ve duraklatılmış durum 0 kare verdi. Son paketli uygulama 59,9 FPS, Portable 59,9 FPS ölçüldü. Beş saniyelik paketli sahne örneğinde dört sürecin toplam çalışma kümesi 357,6 MiB ve 12 mantıksal işlemciye oranlı toplam CPU kullanımı %12,7 oldu. Beş GPU sayacı örneğinde uygulamanın en yoğun motoru ortalama %39,5, herhangi bir motorun tepe değeri %40,9 ölçüldü. Bunlar kısa süreli ölçümlerdir; uzun süreli dayanıklılık testi değildir.
+
+`SnowScape-Setup-1.6.0-x64.exe` ve `SnowScape-Portable-1.6.0-x64.exe` 7-Zip bütünlük denetimini sıfır koduyla tamamladı; kendiliğinden açılan NSIS yapısı için beklenen birer arşiv uyarısı raporlandı. Setup sihirbazı başlatıldı ve kurulum yapmadan kapatıldı. Paketli uygulama ile Portable açılış, kayıt, yeniden açılış, gizleme, duraklatma ve normal çıkış testini geçti. Windows 11 ve çoklu fiziksel ekran bu oturumda denenmedi.

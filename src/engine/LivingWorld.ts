@@ -5,15 +5,28 @@ import type { ThemePalette } from '../themes/themes';
 import type { ChimneyAnchor } from './SceneRenderer';
 import type { ParticleSystem } from './ParticleSystem';
 import type { SnowEngine } from './SnowEngine';
+import type { WinterTree } from './TreeSnow';
 
 interface Critter {
   id: string;
-  kind: 'penguin' | 'cat' | 'bunny';
+  kind: 'penguin' | 'cat' | 'bunny' | 'deer';
   x: number;
   dir: 1 | -1;
   speed: number;
   phase: number;
   pauseTimer: number;
+}
+
+interface ForestBird {
+  x: number;
+  y: number;
+  fromX: number;
+  fromY: number;
+  targetX: number;
+  targetY: number;
+  flight: number;
+  rest: number;
+  dir: 1 | -1;
 }
 
 interface SantaSleigh {
@@ -38,12 +51,14 @@ export class LivingWorld {
   private sleigh: SantaSleigh | null = null;
   private train: DistantTrain | null = null;
   private gifts = new GiftSystem();
+  private birds: ForestBird[] = [];
 
   private critterCooldown = 4;
   private sleighCooldown = 9 + Math.random() * 6;
   private trainCooldown = 9;
   private nextCritter = 0;
   private smokeAccumulator = 0;
+  private birdCooldown = 7;
 
   public update(
     dt: number,
@@ -54,7 +69,8 @@ export class LivingWorld {
     snowEngine: SnowEngine,
     particles: ParticleSystem,
     sceneryVisible: boolean,
-    precipitation = 0
+    precipitation = 0,
+    trees: readonly WinterTree[] = []
   ): void {
     // Always emit cozy chimney smoke even if extra critters are minimal
     this.smokeAccumulator += dt;
@@ -71,6 +87,7 @@ export class LivingWorld {
       this.sleigh = null;
       this.train = null;
       this.gifts.clear();
+      this.birds = [];
       return;
     }
 
@@ -80,7 +97,7 @@ export class LivingWorld {
     // Spawn max 2 cute ground critters periodically
     this.critterCooldown -= dt;
     if (this.critterCooldown <= 0 && this.critters.length < 2) {
-      const kinds: Critter['kind'][] = ['penguin', 'cat', 'bunny'];
+      const kinds: Critter['kind'][] = ['bunny', 'deer', 'penguin', 'cat'];
       const kind = kinds[this.nextCritter++ % kinds.length];
       const fromLeft = Math.random() < 0.5;
       this.critters.push({
@@ -88,11 +105,45 @@ export class LivingWorld {
         kind,
         x: fromLeft ? -30 : screenWidth + 30,
         dir: fromLeft ? 1 : -1,
-        speed: kind === 'bunny' ? 42 : kind === 'penguin' ? 28 : 34,
+        speed: kind === 'bunny' ? 42 : kind === 'deer' ? 31 : kind === 'penguin' ? 28 : 34,
         phase: Math.random() * Math.PI * 2,
         pauseTimer: 0
       });
       this.critterCooldown = 12 + Math.random() * 14;
+    }
+
+    this.birdCooldown -= dt;
+    if (this.birdCooldown <= 0 && this.birds.length < 2 && trees.length) {
+      const eligible = trees.filter((tree) => tree.layer !== 'back' && tree.x > 20 && tree.x < screenWidth - 20);
+      const tree = eligible[Math.floor(Math.random() * eligible.length)];
+      if (tree) {
+        const fromLeft = Math.random() < .5;
+        this.birds.push({
+          x: fromLeft ? -15 : screenWidth + 15,
+          y: tree.y - 85,
+          fromX: fromLeft ? -15 : screenWidth + 15,
+          fromY: tree.y - 85,
+          targetX: tree.x + (Math.random() - .5) * 10,
+          targetY: tree.y - tree.scale * (31 + Math.random() * 17),
+          flight: 0,
+          rest: 7 + Math.random() * 8,
+          dir: fromLeft ? 1 : -1
+        });
+      }
+      this.birdCooldown = 16 + Math.random() * 18;
+    }
+    for (let i = this.birds.length - 1; i >= 0; i--) {
+      const bird = this.birds[i];
+      if (bird.flight < 1) {
+        bird.flight = Math.min(1, bird.flight + dt * .42);
+        const eased = 1 - (1 - bird.flight) ** 3;
+        bird.x = bird.fromX + (bird.targetX - bird.fromX) * eased;
+        bird.y = bird.fromY + (bird.targetY - bird.fromY) * eased - Math.sin(bird.flight * Math.PI) * 24;
+      } else if ((bird.rest -= dt) <= 0) {
+        bird.x += bird.dir * 84 * dt;
+        bird.y -= 19 * dt;
+        if (bird.x < -20 || bird.x > screenWidth + 20) this.birds.splice(i, 1);
+      }
     }
 
     for (let i = this.critters.length - 1; i >= 0; i--) {
@@ -201,6 +252,23 @@ export class LivingWorld {
     if (this.sleigh) this.drawSleigh(ctx, this.sleigh);
     for (const gift of this.gifts.boxes) this.drawGift(ctx, gift, theme);
     for (const critter of this.critters) this.drawCritter(ctx, critter, screenHeight, snowEngine);
+    for (const bird of this.birds) this.drawBird(ctx, bird);
+  }
+
+  private drawBird(ctx: CanvasRenderingContext2D, bird: ForestBird): void {
+    const flying = bird.flight < 1 || bird.rest <= 0;
+    const flap = flying ? Math.sin(bird.flight * 42 + bird.x * .02) : 0;
+    ctx.save(); ctx.translate(bird.x, bird.y); ctx.scale(bird.dir, 1);
+    ctx.fillStyle = '#7F9294';
+    ctx.beginPath(); ctx.ellipse(0, 0, 4.7, 3.1, -.12, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#AAB9B6';
+    ctx.beginPath(); ctx.ellipse(-1.5, -1 + flap * 1.5, 4.4, 1.8, -.45 * flap, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#C59D78'; ctx.beginPath(); ctx.moveTo(4, -.5); ctx.lineTo(8, .5); ctx.lineTo(4, 1.2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#51666D'; ctx.beginPath(); ctx.arc(2.1, -1.1, .55, 0, Math.PI * 2); ctx.fill();
+    if (!flying) {
+      ctx.strokeStyle = '#8D7566'; ctx.lineWidth = .65; ctx.beginPath(); ctx.moveTo(-1,2); ctx.lineTo(-1,5); ctx.moveTo(2,2); ctx.lineTo(2,5); ctx.stroke();
+    }
+    ctx.restore();
   }
 
   public drawRailTraffic(ctx: CanvasRenderingContext2D, width: number, height: number, opacity: number): void {
@@ -421,7 +489,7 @@ export class LivingWorld {
       ctx.moveTo(5, -14);
       ctx.quadraticCurveTo(13, -13, 6, -10);
       ctx.fill();
-    } else {
+    } else if (c.kind !== 'deer') {
       const rabbit = c.kind === 'bunny';
       const color = rabbit ? '#E8E2D8' : '#BEA790';
       const shade = rabbit ? '#C7BAAE' : '#9A836F';
@@ -453,6 +521,19 @@ export class LivingWorld {
         ctx.quadraticCurveTo(12, -24, 12, -12);
       }
       ctx.fill();
+    } else {
+      ctx.strokeStyle = '#927965'; ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      for (const [x, phase] of [[-7,1],[7,-1]] as const) {
+        ctx.moveTo(x, -8); ctx.quadraticCurveTo(x + step * phase * 3, -3, x - step * phase * 4, 0);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#B99D81';
+      ctx.beginPath(); ctx.ellipse(-1, -12, 12, 7, -.1, 0, Math.PI * 2); ctx.ellipse(10, -18, 5, 8, .35, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#E8D9C6'; ctx.beginPath(); ctx.ellipse(-5, -12, 5, 3, -.1, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#806B5E'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(11,-24); ctx.lineTo(8,-31); ctx.moveTo(9,-28); ctx.lineTo(5,-30); ctx.moveTo(12,-27); ctx.lineTo(15,-31); ctx.stroke();
+      ctx.fillStyle = '#806B5E'; ctx.beginPath(); ctx.moveTo(7,-23); ctx.lineTo(3,-28); ctx.lineTo(9,-26); ctx.closePath(); ctx.fill();
     }
     ctx.fillStyle = '#596A74';
     ctx.beginPath();

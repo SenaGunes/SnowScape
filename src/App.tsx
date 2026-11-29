@@ -241,6 +241,7 @@ export const App: React.FC = () => {
       const settings = curState.settings;
       const weather = weatherRef.current.update(dt, settings.weatherMode);
       const precipitation = settings.snowDensity / 100 * weather.accumulation;
+      scene.update(dt, settings.windStrength);
       snow.update(dt, settings.snowDensity, settings.windStrength, settings.lowPowerMode, weather,
         settings.backgroundOpacity > 0 ? scene.lamps : []);
       const treeOverflow = scene.treeSnow.update(dt, precipitation * 100, snow);
@@ -278,7 +279,8 @@ export const App: React.FC = () => {
         snow,
         particles,
         curState.settings.backgroundOpacity > 0,
-        precipitation
+        precipitation,
+        scene.treeSnow.trees
       );
       particles.update(dt, curState.settings.windStrength);
 

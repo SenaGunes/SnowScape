@@ -80,11 +80,21 @@ async function connect(url) {
 }
 
 async function quit(client) {
-  const exit = once(child, 'exit');
   await client.evaluate('setTimeout(() => window.snowscape.quitApp(), 50); true');
-  const [code] = await Promise.race([exit, delay(30000, [-1], { ref: false })]);
+  let pageGone = false;
+  for (let i = 0; i < 120; i++) {
+    const targets = await fetch(endpoint, { signal: AbortSignal.timeout(500) }).then((response) => response.json()).catch(() => []);
+    if (!targets.some((entry) => entry.type === 'page')) { pageGone = true; break; }
+    await delay(100);
+  }
   client.close();
-  assert.equal(code, 0);
+  assert.equal(pageGone, true, 'Renderer should close after quit');
+  if (child.exitCode === null) {
+    const [code] = await Promise.race([once(child, 'exit'), delay(30000, [-1], { ref: false })]);
+    assert.equal(code, 0);
+  } else {
+    assert.equal(child.exitCode, 0);
+  }
 }
 
 async function measure(client) {
@@ -222,13 +232,21 @@ async function checkTree(client) {
 
 async function checkScene(client) {
   await client.evaluate(`(async () => {
-    const [{ PlowSystem }, { LivingWorld }] = await Promise.all([
-      import('/src/engine/PlowSystem.ts'), import('/src/engine/LivingWorld.ts')
+    const [{ PlowSystem }, { LivingWorld }, { SceneRenderer }] = await Promise.all([
+      import('/src/engine/PlowSystem.ts'), import('/src/engine/LivingWorld.ts'), import('/src/engine/SceneRenderer.ts')
     ]);
     const update = PlowSystem.prototype.update;
     const trace = window.sceneTrace = {
       transitions: [], animals: [], train: false, sleigh: false, gift: false,
-      giftPhases: [], heightRange: [Infinity, -Infinity], sleighExit: false
+      giftPhases: [], heightRange: [Infinity, -Infinity], sleighExit: false, bird: false, village: []
+    };
+    const drawScene = SceneRenderer.prototype.draw;
+    SceneRenderer.prototype.draw = function (...args) {
+      const result = drawScene.apply(this, args);
+      const snapshot = this.getVillageSnapshot();
+      const signature = JSON.stringify(snapshot);
+      if (!trace.village.some((item) => JSON.stringify(item) === signature)) trace.village.push(snapshot);
+      return result;
     };
     const updateLiving = LivingWorld.prototype.update;
     LivingWorld.prototype.update = function (...args) {
@@ -305,6 +323,11 @@ async function checkScene(client) {
         return original.apply(this, args);
       };
     }
+    const drawBird = LivingWorld.prototype.drawBird;
+    LivingWorld.prototype.drawBird = function (...args) {
+      trace.bird = true;
+      return drawBird.apply(this, args);
+    };
     return true;
   })()`);
   let trace;
@@ -315,9 +338,11 @@ async function checkScene(client) {
     trace = await client.evaluate('window.sceneTrace');
     const keys = trace.transitions.map(({ key }) => key);
     if (!sceneCaptured && keys.includes('0:clear') && process.env.SNOWSCAPE_QA_SCENE_SCREENSHOT) {
-      await client.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 167, g: 155, b: 194, a: 1 } });
+      await client.evaluate(`(() => {
+        document.documentElement.style.background = '#A79BC2';
+        document.body.style.background = '#A79BC2';
+      })()`);
       const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
-      await client.send('Emulation.setDefaultBackgroundColorOverride');
       await writeFile(process.env.SNOWSCAPE_QA_SCENE_SCREENSHOT, Buffer.from(data, 'base64'));
       sceneCaptured = true;
     }
@@ -334,6 +359,9 @@ async function checkScene(client) {
   assert.ok(trace.idle && trace.depthAfter < trace.depthBefore && trace.pileAfter > trace.pileBefore);
   assert.ok(trace.upperAlpha < 16);
   assert.ok(trace.train && trace.sleigh && trace.gift && trace.animals.length >= animalCount);
+  assert.ok(trace.bird && trace.village.some(({ houses, ornamentSlots, ornamentsInstalled }) =>
+    houses === 8 && ornamentSlots === 5 && ornamentsInstalled === 0));
+  assert.ok(new Set(trace.village.map(({ litWindows }) => litWindows)).size > 1);
   const secondExit = trace.transitions.findIndex(({ key }) => key === '1:exit');
   assert.ok(secondExit >= 0 && trace.transitions[secondExit + 1]?.key === 'idle' &&
     trace.transitions[secondExit + 1].lastX < 0);
@@ -359,8 +387,24 @@ async function checkScene(client) {
   assert.equal(opened.inventory.length, 1);
   assert.equal(opened.gained, 15);
   assert.equal(opened.opening, true);
+  const responsive = [];
+  for (const [width, height] of [[1366, 768], [1600, 900], [2560, 1440]]) {
+    await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await delay(250);
+    responsive.push(await client.evaluate(`(() => {
+      const canvas = document.querySelector('.snowscape-canvas');
+      return { width: innerWidth, height: innerHeight, canvasWidth: canvas.width, canvasHeight: canvas.height };
+    })()`));
+  }
+  await client.send('Emulation.clearDeviceMetricsOverride');
+  await client.evaluate(`window.dispatchEvent(new Event('resize'))`);
+  await delay(500);
+  assert.deepEqual(responsive.map(({ width, height }) => [width, height]), [[1366,768],[1600,900],[2560,1440]]);
+  assert.ok(responsive.every(({ width, height, canvasWidth, canvasHeight }) =>
+    canvasWidth >= width && canvasHeight >= height));
   console.log('Electron scene:', JSON.stringify(trace));
   console.log('Live gift:', JSON.stringify(opened));
+  console.log('Responsive scene:', JSON.stringify(responsive));
 }
 
 async function waitForRenderer(client, condition) {
@@ -451,15 +495,21 @@ try {
   const giftRewards = sceneCheck ? active.giftRewards : ['lantern'];
   assert.equal(giftRewards.length, 1);
   const updated = { ...active, snowmen: [snowman], snowReserve: 43, giftRewards };
-  const exit = once(child, 'exit');
   await client.evaluate(`(async () => {
     await window.snowscape.saveState(${JSON.stringify(updated)});
     setTimeout(() => window.snowscape.quitApp(), 25);
     return true;
   })()`);
-  const [exitCode] = await Promise.race([exit, delay(30000, [-1], { ref: false })]);
+  for (let i = 0; i < 120; i++) {
+    const targets = await fetch(endpoint, { signal: AbortSignal.timeout(500) }).then((response) => response.json()).catch(() => []);
+    if (!targets.some((entry) => entry.type === 'page')) break;
+    await delay(100);
+  }
+  if (child.exitCode === null) {
+    const [exitCode] = await Promise.race([once(child, 'exit'), delay(30000, [-1], { ref: false })]);
+    assert.equal(exitCode, 0);
+  } else assert.equal(child.exitCode, 0);
   client.close();
-  assert.equal(exitCode, 0);
   const persisted = JSON.parse(await readFile(join(profile, 'snowscape-state.json'), 'utf8'));
   assert.deepEqual(persisted.snowmen, [snowman]);
   assert.equal(persisted.version, 1);
