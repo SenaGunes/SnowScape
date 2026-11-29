@@ -1,5 +1,22 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.8.3 — Kar küreme araçları
+
+Windows 10 x64 ve Electron 33.4.11 ile doğrulandı. TypeScript denetimi ve 28 motor testi geçti.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Ölçek ve gövde | v1.8.2’ye göre %20 artış ve yeni ön tıklama sınırı doğrulandı. Electron’daki piksel kontrolünde aynı koleksiyon boyasıyla üç ayrı filo silüeti ve iki farklı koleksiyon kabini görüldü. Canlı sahnede araç ve küçük tavşan arasındaki ölçek farkı incelendi. |
+| Hareket ve kar efekti | İleri ve geri tekerlek dönüşü gidilen mesafeyi izledi. Araç engel önünde durduğunda dönüş ve serpinti durdu. Bıçak kademeli indi. Kısa ömürlü serpinti bıçağın ucundan gidiş yönüne çıktı. |
+| Engelden kurtulma | Önceki araç burnunun ötesindeki engel algılandı. Geri manevra, iki yönde kapanan rota için yan geçiş, alternatif kenardan çıkış ve aynı bölgeden ikinci geçiş senaryoları geçti. |
+| Canlı küreme | İki araç sırayla yoğun bölgeye gitti ve görevden sonra ekranın karşı kenarlarından tamamen çıktı. 1853 × 1080 sahnede ölçülen kar derinliği 61,3’ten 41,2 piksele düştü. Toplama yığını 27,3’ten 78,0 piksele çıktı. Motor testi toplam kar kütlesinin korunduğunu ayrıca doğruladı. |
+| Önceki mekanikler | Şeffaflık, özel duvar kâğıdı, ağaç ve çatı karı, hediye, 12 süs, koleksiyonun beş kategorisi ve eski kardan adam kaydı canlı testten geçti. Sahne 1366 × 768, 1600 × 900 ve 2560 × 1440 çözünürlüklerinde doğrulandı. |
+| Windows paketleri | x64 Setup ve Portable oluşturuldu. İkisi de 7-Zip içerik denetiminde sıfır koduyla geçti ve gömülü arşiv sonrasında ek veri uyarısı verdi. “SnowScape Kurulumu” sihirbazı açıldı. Tam kurulum denenmedi. Paket içindeki EXE ve Portable, eski kardan adamı geçici profilde yükledi ve kapatılıp tekrar açıldı. Windows imleç sorgusunda gökyüzü alttaki pencereye, görev çubuğu Explorer’a, kontrol çubuğu SnowScape’e yöneldi. |
+
+1853 × 1080 geliştirme sahnesinde aktif küreme 58,1 FPS (p95 22,4 ms), takip örneği 59,9 FPS (p95 17,5 ms) verdi. Kısa açılış örneği 50,4 FPS oldu.
+
+Kararlı örneklerde paket içindeki EXE 59,8–60,2 FPS (p95 17,2 ms), Portable 59,9–60,0 FPS (p95 17,3–17,5 ms) verdi. Portable’ın kısa açılış örneği 55,2 FPS oldu. Duraklatmada iki çalıştırıcı da sıfır kare çizdi.
+
 ## 1.8.2 — Çevresel ışık ve rüzgâra bağlı kar
 
 Windows 10 x64 ve Electron 33.4.11 ile çalıştırıldı. Tip denetimi ve 27 motor testi geçti.

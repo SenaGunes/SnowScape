@@ -20,11 +20,13 @@ test('Wider plow detects an obstacle beyond the previous nose and fully leaves a
   for (let i = 0; i < 160 && plows.getPlows()[0]?.mode !== 'clear'; i++) tick();
   const truck = plows.getPlows()[0];
   assert.equal(truck?.mode, 'clear');
-  assert.equal(VEHICLE_SCALE / 1.1, 1.2);
+  assert.equal(VEHICLE_SCALE / 1.32, 1.2);
   const nose = truck.x + truck.dir * 30 * VEHICLE_SCALE;
   assert.equal(plows.hitTest(nose - truck.dir * .5, snow.getSurfaceY(truck.x) - 22, 680, snow), truck);
   assert.equal(plows.hitTest(nose + truck.dir * 1.2, snow.getSurfaceY(truck.x) - 22, 680, snow), null);
-  const block = (x) => Math.abs(x - nose) > 4;
+  const obstacle = nose + truck.dir * 2;
+  assert.ok(Math.abs(obstacle - (truck.x + truck.dir * 30 * 1.32)) > 8);
+  const block = (x) => Math.abs(x - obstacle) > 4;
   const previous = truck.x;
   for (let i = 0; i < 10; i++) tick(block);
   assert.equal(truck.x, previous);
@@ -38,14 +40,42 @@ test('Snowman sparkle trail and directional plow spray stay bounded and expire',
   for (let i = 0; i < 80; i++) effects.emitSnowmanTrail(100, 90, 1, false);
   assert.equal(effects.particles.length, 28);
   assert.ok(effects.particles.every((p) => p.vx < 0 && p.maxLife >= 1.2 && p.maxLife <= 1.85));
-  effects.emitPlowSpray(110, 98, -1, .9);
+  effects.emitPlowSpray(110, 98, -1, 40);
   const spray = effects.particles.filter((p) => p.kind === 'snow-puff');
-  assert.equal(spray.length, 3);
-  assert.ok(spray.every((p) => p.vx < 0 && p.vy < 0));
+  assert.equal(spray.length, 4);
+  assert.ok(spray.every((p) => p.x < 110 && p.vx < 0 && p.vy < 0 && p.maxLife <= .51));
   for (let i = 0; i < 40; i++) effects.update(.05, 0);
   assert.equal(effects.particles.length, 0);
   for (let i = 0; i < 80; i++) effects.emitSnowmanTrail(100, 90, -1, true);
   assert.equal(effects.particles.length, 12);
+});
+
+test('Plow wheels turn with actual travel, the blade lowers progressively and spray starts at the blade', () => {
+  const width = 1000, height = 700, dt = 1 / 60;
+  const snow = new SnowEngine(width, height), plows = new PlowSystem(), particles = new ParticleSystem();
+  const spray = [];
+  particles.emitPlowSpray = (...args) => spray.push(args);
+  plows.syncCount(1, width);
+  for (let x = 149; x < 248; x += 7) snow.addSnowAt(x, 16, 48);
+  const tick = (allowed) => plows.update(dt, width, height, snow, particles, () => {}, allowed);
+  for (let i = 0; i < 240 && plows.getPlows()[0]?.mode !== 'clear'; i++) tick();
+  const truck = plows.getPlows()[0];
+  assert.equal(truck?.mode, 'clear');
+  const from = truck.x, angle = truck.wheelAngle;
+  tick();
+  assert.ok(truck.bladeTravel > 0 && truck.bladeTravel < .3);
+  assert.ok(Math.abs(truck.wheelAngle - angle - (truck.x - from) / (6.2 * VEHICLE_SCALE)) < 1e-8);
+  for (let i = 0; i < 45; i++) tick();
+  assert.ok(truck.bladeTravel > .95 && spray.length > 2);
+  assert.ok(spray.every(([x, , dir, loadRate]) => x > from + 30 && dir === 1 && loadRate > 0));
+  const nose = truck.x + truck.dir * 30 * VEHICLE_SCALE;
+  const block = (x) => Math.abs(nose - x) > 5;
+  const before = truck.wheelAngle, emissions = spray.length;
+  for (let i = 0; i < 18; i++) tick(block);
+  assert.equal(truck.wheelAngle, before);
+  assert.equal(spray.length, emissions);
+  for (let i = 0; i < 80 && truck.wheelAngle >= before; i++) tick(block);
+  assert.ok(truck.wheelAngle < before);
 });
 
 test('Winter reward rarity totals, two palettes, missing tiers, and selection validation', () => {

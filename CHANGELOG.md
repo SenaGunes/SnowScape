@@ -1,5 +1,11 @@
 # Değişiklik Günlüğü
 
+## [1.8.3]
+
+- Kar küreme araçları v1.8.2’ye göre %20 büyütüldü. Üç filo gövdesi ile panoramik ve alacakaranlık kabinler, farklı silüetlerle ayrılıyor. Cam, kapı, far, çamurluk, lastik ve küreme bıçağı ayrıntıları güncellendi.
+- Tekerlekler gidilen mesafeye göre dönüyor ve geri manevrada ters yönde hareket ediyor. Bıçak kademeli inip kalkıyor. İtilen kar, taşınan miktara göre şekilleniyor ve bıçak ucundan kısa süreli kar serpintisi çıkıyor.
+- Engel kontrolü, araç merkezinden ön ya da arka uca kadar olan alanı tarıyor. Büyüyen gövdeye göre geri manevra mesafesi, hit alanı ve sahne dışına çıkış payı güncellendi.
+
 ## [1.8.2]
 
 - Ana meydan çamı önceki sürüme göre %10 büyütüldü. Süsler ve tıklama alanları ağaç ölçeğini izliyor. On iki kayıtlı dal kimliği korundu.

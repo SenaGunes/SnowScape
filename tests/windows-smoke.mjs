@@ -319,6 +319,33 @@ async function checkTree(client) {
 }
 
 async function checkScene(client) {
+  const variants = await client.evaluate(`(async () => {
+    const [{ PlowSystem }, { SnowEngine }, { THEMES }, { getWinterReward }] = await Promise.all([
+      import('/src/engine/PlowSystem.ts'), import('/src/engine/SnowEngine.ts'),
+      import('/src/themes/themes.ts'), import('/shared/winterCollection.ts')
+    ]);
+    const canvas = document.createElement('canvas');
+    canvas.width = 180;
+    canvas.height = 100;
+    const ctx = canvas.getContext('2d');
+    const snow = new SnowEngine(180, 92);
+    const theme = Object.values(THEMES)[0];
+    const plows = new PlowSystem();
+    const signature = (id, cabin) => {
+      ctx.clearRect(0, 0, 180, 100);
+      plows.drawVehicle(ctx, { id, x: 90, dir: 1, facing: 1, laneOffset: 0, mode: 'clear',
+        carriedSnow: 450, wheelAngle: 1.2, flash: 0, bladeTravel: 1 }, snow, 92, theme, 2,
+        getWinterReward('paint'), getWinterReward(cabin));
+      const pixels = ctx.getImageData(0, 15, 180, 30).data;
+      return Array.from(pixels.filter((_, index) => index % 4 === 3), alpha => alpha > 170 ? 1 : 0).join('');
+    };
+    return [
+      new Set([signature(0), signature(1), signature(2)]).size,
+      signature(0, 'cabin') !== signature(0, 'cabin-dusk')
+    ];
+  })()`);
+  assert.deepEqual(variants, [3, true]);
+  console.log('Distinct plow silhouettes with shared paint:', JSON.stringify(variants));
   await client.evaluate(`(async () => {
     const [{ PlowSystem }, { LivingWorld }, { SceneRenderer }] = await Promise.all([
       import('/src/engine/PlowSystem.ts'), import('/src/engine/LivingWorld.ts'), import('/src/engine/SceneRenderer.ts')
@@ -425,12 +452,17 @@ async function checkScene(client) {
   })()`);
   let trace;
   let sceneCaptured = false;
+  let plowMeasured = false;
   let sleighCaptured = false;
   const animalCount = allAnimals ? 3 : 2;
   for (let i = 0; i < (allAnimals ? 240 : 132); i++) {
     await delay(500);
     trace = await client.evaluate('window.sceneTrace');
     const keys = trace.transitions.map(({ key }) => key);
+    if (!plowMeasured && keys.at(-1) === '0:clear') {
+      console.log('Active plow performance:', JSON.stringify(await measure(client)));
+      plowMeasured = true;
+    }
     if (!sleighCaptured && !trace.sleighExit && trace.sleighX > 600 && trace.sleighX < 1230 && env.SNOWSCAPE_QA_SLEIGH_SCREENSHOT) {
       const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
       await writeFile(env.SNOWSCAPE_QA_SLEIGH_SCREENSHOT, Buffer.from(data, 'base64'));

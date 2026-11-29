@@ -2,7 +2,7 @@
 
 SnowScape, Windows 10 ve 11 için etkileşimli bir masaüstü kış dünyasıdır. Şeffaf pencere birincil ekranın çalışma alanına yerleşir. Karla, karakterlerle ve kontrol panelleriyle etkileşime geçebilirsiniz. Boş alanlar, tıklamaları Windows’a geçirir.
 
-## v1.8.2 özellikleri
+## v1.8.3 özellikleri
 
 - Masaüstünün altında katmanlı karlı tepeler, asimetrik orman kümeleri, yaşayan ahşap evler, doğal köy meydanı ve demiryolu. Beş tema, sahne opaklığı ve özel arka plan desteği.
 - Ön ve arka plan kar yağışı, düzensiz kar örtüsü, yoğun kar bölgelerine sırayla giden ve kullanılabilir yığınlar oluşturan küreme araçları.
@@ -27,8 +27,8 @@ Küreme araçları yoğun kar bölgelerine sırayla gider. Bir aracın rotasınd
 
 Windows x64 için sürüm çıktıları `release/` dizinindedir.
 
-- `SnowScape-Setup-1.8.2-x64.exe` ile kurulum yapılır.
-- `SnowScape-Portable-1.8.2-x64.exe` doğrudan çalıştırılır.
+- `SnowScape-Setup-1.8.3-x64.exe` ile kurulum yapılır.
+- `SnowScape-Portable-1.8.3-x64.exe` doğrudan çalıştırılır.
 
 Ayarlar, kardan adamlar, kar rezervi ve süs koleksiyonu Electron kullanıcı verisi dizinindeki `snowscape-state.json` dosyasında tutulur. Eski kayıtlar boş bir süs koleksiyonuyla açılır. Önceden kaydedilmiş sahne opaklığı yüklenir. Yeni profiller yüzde 72 opaklıkla açılır ve Görünüm kategorisinden ayarlanabilir. Özel arka plan yalnızca SnowScape içinde gösterilir.
 

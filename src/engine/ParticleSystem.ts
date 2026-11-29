@@ -18,13 +18,18 @@ export class ParticleSystem {
   private particles: Particle[] = [];
   private readonly maxParticles = 260;
 
-  public emitPlowSpray(x: number, y: number, direction: number, load: number): void {
-    const count = load > .8 ? 3 : 2;
-    this.emit('snow-puff', x + direction * 4, y, count, ['#FBFCFA', '#E4F0F5']);
-    for (const p of this.particles.slice(-count)) {
-      p.vx = direction * (14 + Math.random() * 34);
-      p.vy = -22 - Math.random() * 32;
-      p.radius = 1 + Math.random() * 2.2;
+  public emitPlowSpray(x: number, y: number, direction: number, loadRate: number): void {
+    const depth = Math.min(1, loadRate / 45);
+    const count = depth >= .7 ? 4 : depth >= .32 ? 3 : 2;
+    this.emit('snow-puff', x, y, count, ['#FBFCFA', '#E4F0F5']);
+    for (let i = 0; i < count; i++) {
+      const p = this.particles[this.particles.length - count + i];
+      const fine = i % 2 === 0;
+      p.x += direction * (1.5 + Math.random() * 4);
+      p.vx = direction * (12 + depth * 16 + Math.random() * (fine ? 26 : 12));
+      p.vy = -12 - depth * 17 - Math.random() * (fine ? 22 : 9);
+      p.radius = (fine ? .85 : 1.7) + Math.random() * (fine ? .65 : 1.4);
+      p.maxLife = .28 + Math.random() * .23;
     }
   }
 

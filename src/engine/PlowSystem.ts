@@ -31,21 +31,24 @@ export interface SnowPlow {
   laneOffset: number;
   reverseRemaining: number;
   recoveryAttempts: number;
+  bladeTravel: number;
+  sprayDistance: number;
 }
 
 const DISPATCH_DEPTH = 31;
 const CLEARED_DEPTH = 26;
 const FLOOR = 22;
 const CAPACITY = 900;
-export const VEHICLE_SCALE = 1.1 * 1.20;
+export const VEHICLE_SCALE = 1.32 * 1.20;
 const BLADE_OFFSET = 21 * VEHICLE_SCALE;
 const FRONT_EDGE = 30 * VEHICLE_SCALE;
 const REAR_EDGE = 23 * VEHICLE_SCALE;
-const OFFSCREEN_MARGIN = Math.ceil(FRONT_EDGE + 8);
-const BYPASS_LANE = 45 * 1.20;
+const OFFSCREEN_MARGIN = Math.ceil(FRONT_EDGE + 12);
+const BYPASS_LANE = 41 * VEHICLE_SCALE;
 const WHEEL_RADIUS = 6.2;
 const COLORS = ['#92B9C0', '#A5B9A4', '#C2A6AC'];
 const COLLECTION_INSET = 52;
+const ZONE_MARGIN = 96;
 
 export class PlowSystem {
   private tracks: { x: number; life: number }[] = [];
@@ -82,7 +85,8 @@ export class PlowSystem {
   }
 
   private findZone(snow: SnowEngine, width: number, canClear: (x: number) => boolean, accept: (zone: SnowZone) => boolean): SnowZone | null {
-    const margin = COLLECTION_INSET + FRONT_EDGE + 4;
+    const margin = ZONE_MARGIN;
+    if (width <= margin * 2) return null;
     const count = Math.max(3, Math.ceil((width - margin * 2) / 200));
     const span = (width - margin * 2) / count;
     let best: SnowZone | null = null;
@@ -119,7 +123,8 @@ export class PlowSystem {
         if (candidate.start === this.deferredZone?.start) return false;
         const preferred = (candidate.start + candidate.end) / 2 < width / 2 ? 1 : -1;
         for (const side of [preferred, -preferred] as (1 | -1)[]) {
-          const end = side === 1 ? candidate.start : candidate.end;
+          const end = side === 1 ? candidate.start + FRONT_EDGE - BLADE_OFFSET
+            : candidate.end - FRONT_EDGE + BLADE_OFFSET;
           if (this.pathOpen(side === 1 ? -OFFSCREEN_MARGIN : width + OFFSCREEN_MARGIN, end, width, canClear)) {
             entrySide = side;
             return true;
@@ -132,6 +137,7 @@ export class PlowSystem {
         this.active.push({
           id: this.nextVehicle, x, dir: entrySide, facing: entrySide, mode: 'approach', zone, entrySide,
           returnSide: entrySide, bypass: false, laneOffset: 0, reverseRemaining: 0, recoveryAttempts: 0,
+          bladeTravel: 0, sprayDistance: 0,
           passes: 0, carriedSnow: 0, wheelAngle: 0, lastTrackX: x, flash: 0, blockedFor: 0
         });
         this.nextVehicle = (this.nextVehicle + 1) % this.fleetSize;
@@ -158,7 +164,7 @@ export class PlowSystem {
     const alreadyRecovering = ++plow.recoveryAttempts >= 2;
     plow.returnSide = reachable ?? (plow.x < width / 2 ? 1 : -1);
     plow.bypass = reachable === undefined || alreadyRecovering;
-    plow.reverseRemaining = 22 * VEHICLE_SCALE;
+    plow.reverseRemaining = (FRONT_EDGE - REAR_EDGE) + 15 * VEHICLE_SCALE;
     plow.blockedFor = 0;
     plow.mode = plow.carriedSnow > 0 ? 'deliver' : 'exit';
   }
@@ -170,6 +176,8 @@ export class PlowSystem {
     if (this.fleetSize === 0 && (plow.mode === 'approach' || plow.mode === 'clear')) {
       plow.mode = plow.carriedSnow > 0 ? 'deliver' : 'exit';
     }
+    const bladeTarget = plow.mode === 'clear' ? 1 : plow.mode === 'deliver' ? .72 : 0;
+    plow.bladeTravel += (bladeTarget - plow.bladeTravel) * Math.min(1, dt * 11);
     const { zone, returnSide } = plow;
     const scoopAllowed = (x: number) => x >= zone.start && x <= zone.end && canClear(x);
     if (plow.bypass && plow.laneOffset < BYPASS_LANE) {
@@ -200,7 +208,7 @@ export class PlowSystem {
     const reversing = plow.reverseRemaining > 0 && movement !== plow.dir;
     const lead = plow.x + (reversing ? REAR_EDGE : FRONT_EDGE) * movement;
     if (!plow.bypass && travelled > 0 &&
-        !this.pathOpen(lead - 5 * movement, lead + movement * travelled, width, canClear)) {
+        !this.pathOpen(plow.x, lead + movement * travelled, width, canClear)) {
       plow.blockedFor += dt;
       if (plow.blockedFor >= 1.25) this.recover(plow, width, canClear);
       return;
@@ -216,11 +224,16 @@ export class PlowSystem {
       const depth = Math.max(0, snow.getHeightAt(bladeX) - FLOOR);
       const collected = snow.scoopSnow(bladeX, 16 * VEHICLE_SCALE, dt * (9 + depth * .48), FLOOR, scoopAllowed, CAPACITY - plow.carriedSnow);
       plow.carriedSnow += collected;
-      if (collected > .15 && Math.random() < dt * 12) {
-        particles.emitPlowSpray(bladeX, snow.getSurfaceY(bladeX, height) - 3, plow.dir, collected);
+      if (collected > 0) {
+        plow.sprayDistance += distance;
+        if (plow.sprayDistance >= 5 * VEHICLE_SCALE) {
+          plow.sprayDistance %= 5 * VEHICLE_SCALE;
+          const lipX = plow.x + plow.dir * (FRONT_EDGE - 3);
+          particles.emitPlowSpray(lipX, snow.getSurfaceY(lipX, height) - 3, plow.dir, collected / dt);
+        }
       }
     }
-    if (!plow.bypass && plow.x >= 0 && plow.x <= width && Math.abs(plow.x - plow.lastTrackX) >= 8) {
+    if (!plow.bypass && plow.x >= 0 && plow.x <= width && Math.abs(plow.x - plow.lastTrackX) >= 5 * VEHICLE_SCALE) {
       this.tracks.push({ x: plow.x, life: 7 });
       plow.lastTrackX = plow.x;
     }
@@ -276,8 +289,9 @@ export class PlowSystem {
       const y = snow.getSurfaceY(track.x, height);
       ctx.globalAlpha = 0.22 * Math.min(1, track.life / 4);
       ctx.beginPath();
-      ctx.moveTo(track.x - 3, y + 2.5);
-      ctx.lineTo(track.x + 1, y + 4.4);
+      ctx.moveTo(track.x - 2.7 * VEHICLE_SCALE, y + 2.5);
+      ctx.lineTo(track.x, y + 4);
+      ctx.lineTo(track.x + 2.7 * VEHICLE_SCALE, y + 4.5);
       ctx.stroke();
     }
     ctx.restore();
@@ -296,89 +310,129 @@ export class PlowSystem {
     const slope = (snow.getSurfaceY(plow.x + facing * halfAxle, height) -
       snow.getSurfaceY(plow.x - facing * halfAxle, height)) / (2 * halfAxle);
     ctx.rotate(Math.max(-0.19, Math.min(0.19, slope)));
-    const bob = Math.sin(plow.wheelAngle * 1.6) * 0.38;
+    const bob = Math.sin(plow.wheelAngle * 1.6) * 0.34;
     ctx.translate(0, bob);
-    const body = ctx.createLinearGradient(0, -28, 0, 0);
-    body.addColorStop(0, '#D8E3E3');
-    body.addColorStop(0.57, paint?.color ?? COLORS[plow.id]);
-    body.addColorStop(1, '#7996A0');
+    const panoramic = !!cabin && !cabin.variant;
+    const touring = cabin?.variant ?? plow.id === 2;
+    const utility = !cabin && plow.id === 1;
+    const roofY = panoramic || utility ? -31 : touring ? -27 : -29;
+    const cabBack = utility ? -15 : panoramic ? -13 : -11;
+    const cabFront = panoramic ? 12 : utility ? 6 : 9;
+    const paintColor = paint?.color ?? COLORS[plow.id];
+    const body = ctx.createLinearGradient(-8, roofY, 8, -4);
+    body.addColorStop(0, '#EEF1EC');
+    body.addColorStop(.51, paintColor);
+    body.addColorStop(.78, paintColor);
+    body.addColorStop(1, '#6D8995');
     ctx.fillStyle = body;
     ctx.beginPath();
-    ctx.moveTo(-19, -9);
-    ctx.quadraticCurveTo(-21, -16, -15, -17);
-    if (cabin) {
-      ctx.lineTo(-13, -27);
-      ctx.quadraticCurveTo(-12, -31, -6, -31);
-      ctx.lineTo(5, -31);
-      ctx.quadraticCurveTo(10, -30, 11, -18);
-    } else {
-      ctx.lineTo(-11, -26);
-      ctx.quadraticCurveTo(-10, -30, -4, -29);
-      ctx.lineTo(3, -29);
-      ctx.quadraticCurveTo(8, -29, 10, -18);
-    }
-    ctx.lineTo(16, -16);
-    ctx.quadraticCurveTo(20, -14, 19, -8);
-    ctx.quadraticCurveTo(18, -5, 14, -5);
-    ctx.lineTo(-16, -5);
-    ctx.quadraticCurveTo(-20, -5, -19, -9);
+    ctx.moveTo(-21, -8);
+    ctx.quadraticCurveTo(-22, -15, -17, -18);
+    ctx.lineTo(cabBack, roofY + 4);
+    ctx.quadraticCurveTo(cabBack + 1, roofY, cabBack + 6, roofY);
+    ctx.lineTo(cabFront - 6, roofY);
+    ctx.quadraticCurveTo(cabFront - 2, roofY, cabFront, -18);
+    ctx.bezierCurveTo(14, -18, touring ? 21 : 17, -17, 21, -13);
+    ctx.quadraticCurveTo(23, -7, 17, -5);
+    ctx.lineTo(-17, -5);
+    ctx.quadraticCurveTo(-21, -5, -21, -8);
+    ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = 'rgba(70,105,124,.50)'; ctx.lineWidth = .9;
-    ctx.beginPath(); ctx.roundRect(-10, -27, 15, 17, 2.5); ctx.stroke();
-    ctx.fillStyle = '#E1E9E5'; ctx.fillRect(1, -14, 3, 1);
-    const glass = ctx.createLinearGradient(0, -27, 5, -17);
-    glass.addColorStop(0, '#EEF6F4'); glass.addColorStop(.54, cabin?.color ?? '#B8D1DA'); glass.addColorStop(1, '#7299AC');
+    ctx.strokeStyle = 'rgba(67,98,115,.45)'; ctx.lineWidth = .85;
+    ctx.stroke();
+    ctx.strokeStyle = '#829AA3';
+    ctx.beginPath(); ctx.roundRect(cabBack + 2.6, roofY + 2, cabFront - cabBack - 5, -roofY - 9, 2.9); ctx.stroke();
+    ctx.fillStyle = '#EBF0E9';
+    ctx.beginPath(); ctx.roundRect(cabFront - 7.1, -13.8, 3.7, 1.15, .5); ctx.fill();
+    ctx.fillStyle = '#718896';
+    ctx.beginPath(); ctx.roundRect(-4.7, -7.6, 9.4, 2.6, .8); ctx.fill();
+
+    const glass = ctx.createLinearGradient(-5, roofY + 3, 5, -17);
+    glass.addColorStop(0, '#EEF6F4');
+    glass.addColorStop(.46, cabin?.color ?? '#B8D1DA');
+    glass.addColorStop(1, '#688A9E');
     ctx.fillStyle = glass;
     ctx.beginPath();
-    ctx.roundRect(cabin ? -9 : -7, -25, cabin ? 15 : 12, 8, cabin ? 3.4 : 2.5);
+    ctx.moveTo(cabBack + 4, -16.8);
+    ctx.lineTo(cabBack + 4, roofY + 5.5);
+    ctx.quadraticCurveTo(cabBack + 5, roofY + 3.2, cabBack + 7, roofY + 3.2);
+    ctx.lineTo(cabFront - 5.5, roofY + 3.2);
+    ctx.quadraticCurveTo(cabFront - 3.2, roofY + 5, cabFront - 1.7, -16.8);
+    ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#F2F5F3'; ctx.lineWidth = .8;
-    ctx.beginPath(); ctx.moveTo(-5, -23); ctx.lineTo(2, -23); ctx.stroke();
-    if (cabin) { ctx.strokeStyle = '#526E7F'; ctx.beginPath(); ctx.moveTo(-1, -25); ctx.lineTo(-1, -17); ctx.stroke(); }
-    ctx.fillStyle = '#FFF0BE';
-    ctx.beginPath(); ctx.roundRect(15, -14.5, 4.8, 3, 1); ctx.fill();
-    ctx.fillStyle = '#C88781'; ctx.fillRect(-19, -13, 2.4, 2.1);
-    ctx.fillStyle = 'rgba(255,224,158,.25)';
-    ctx.beginPath(); ctx.ellipse(20, -12.9, 5, 2.6, .08, 0, 2 * Math.PI); ctx.fill();
-    if (trim) { ctx.strokeStyle = trim.color; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-17,-10); ctx.lineTo(13,-10); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(250,250,236,.76)'; ctx.lineWidth = .9;
+    ctx.beginPath(); ctx.moveTo(cabBack + 6, roofY + 5.3); ctx.lineTo(cabFront - 6, roofY + 5.3); ctx.stroke();
+    if (panoramic || utility) {
+      ctx.strokeStyle = '#607A88';
+      ctx.beginPath(); ctx.moveTo(-2, roofY + 3.5); ctx.lineTo(-2, -17); ctx.stroke();
+    }
+    ctx.fillStyle = '#879CA5';
+    ctx.beginPath(); ctx.roundRect(cabFront - 2, -18.2, 3.3, 2.6, 1); ctx.fill();
+
+    ctx.strokeStyle = trim?.color ?? 'rgba(246,248,232,.6)';
+    ctx.lineWidth = trim?.variant ? 1.9 : 1.15;
+    ctx.beginPath();
+    ctx.moveTo(-19, -11.5);
+    ctx.bezierCurveTo(-12, -13.2, 10, -12, 16, -14.2);
+    ctx.stroke();
+    ctx.fillStyle = '#C88781'; ctx.fillRect(-20.5, -13.5, 2.4, 2.4);
+    ctx.fillStyle = 'rgba(255,225,161,.24)';
+    ctx.beginPath(); ctx.ellipse(20, -12.5, 5.5, 2.9, .12, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = '#FFF0BD';
+    ctx.beginPath(); ctx.roundRect(16.1, -14.6, 4.6, 3.6, 1.35); ctx.fill();
+    ctx.fillStyle = '#8093A0';
+    ctx.beginPath(); ctx.roundRect(19.5, -9.8, 2.7, 2.4, .65); ctx.fill();
+
     ctx.fillStyle = plow.flash > 0 || (plow.mode === 'clear' && Math.sin(time * 7) > 0) ? '#FFF0B4' : '#D8AA72';
     ctx.beginPath();
-    ctx.roundRect(-4, -33, 5, 4, [2, 2, 0, 0]);
+    ctx.roundRect(utility ? -9 : -4, roofY - 3.2, touring ? 7 : 5.6, 3.5, [2, 2, 0, 0]);
     ctx.fill();
     for (const axle of [-11, 11]) {
-      ctx.strokeStyle = trim?.color ?? '#708B97'; ctx.lineWidth = 2.25;
-      ctx.beginPath(); ctx.arc(axle, -WHEEL_RADIUS, WHEEL_RADIUS + 1.25, Math.PI, 2 * Math.PI); ctx.stroke();
+      ctx.strokeStyle = '#6E8795'; ctx.lineWidth = utility ? 2.65 : 2.25;
+      ctx.beginPath(); ctx.arc(axle, -WHEEL_RADIUS, WHEEL_RADIUS + 1.52, Math.PI, 2 * Math.PI); ctx.stroke();
+      ctx.strokeStyle = trim?.color ?? 'rgba(236,243,235,.76)'; ctx.lineWidth = .8;
+      ctx.beginPath(); ctx.arc(axle, -WHEEL_RADIUS, WHEEL_RADIUS + 2.3, Math.PI * 1.13, Math.PI * 1.85); ctx.stroke();
       this.drawTire(ctx, axle, plow.wheelAngle);
     }
 
-    const lowered = plow.mode === 'clear' || plow.mode === 'deliver';
-    ctx.strokeStyle = '#7897A6'; ctx.lineWidth = 2.8;
-    ctx.beginPath(); ctx.moveTo(15, -7); ctx.lineTo(22, lowered ? -4 : -9); ctx.stroke();
-    ctx.translate(18, lowered ? -4 + Math.sin(time * 13) * 0.45 : -8);
+    const bladeY = -9 + plow.bladeTravel * 4.3 + Math.sin(plow.wheelAngle * 2.1) * .34 * plow.bladeTravel;
+    ctx.strokeStyle = '#6C899A'; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.moveTo(14, -8); ctx.lineTo(22, bladeY - 1.5); ctx.stroke();
+    ctx.strokeStyle = '#ADC3C9'; ctx.lineWidth = 1.15;
+    ctx.beginPath(); ctx.moveTo(17, -10); ctx.lineTo(22, bladeY - 2.8); ctx.stroke();
+    ctx.translate(18, bladeY);
     const fill = ctx.createLinearGradient(1, -7, 7, 5);
-    fill.addColorStop(0, '#D7E5E8');
-    fill.addColorStop(1, '#829BA6');
+    fill.addColorStop(0, '#E6EFF0');
+    fill.addColorStop(.58, '#AAC0C9');
+    fill.addColorStop(1, '#718D9E');
     ctx.fillStyle = fill;
     ctx.beginPath();
-    ctx.moveTo(-2, -5);
-    ctx.quadraticCurveTo(1, -8, 7, -6);
-    ctx.quadraticCurveTo(4, 1, 10, 4);
-    ctx.quadraticCurveTo(3, 6, 0, 3);
+    ctx.moveTo(-1, -5);
+    ctx.quadraticCurveTo(2, -8.4, 8.1, -6.6);
+    ctx.quadraticCurveTo(5.2, -.2, 11.1, 4);
+    ctx.quadraticCurveTo(6, 6, 1.7, 3.8);
+    ctx.quadraticCurveTo(-1.3, -.2, -1, -5);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#577586'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(1, 3); ctx.quadraticCurveTo(6, 6, 10, 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(1.7, 3.8); ctx.quadraticCurveTo(6, 6, 11.1, 4); ctx.stroke();
     ctx.strokeStyle = trim?.color ?? '#EDF3F0'; ctx.lineWidth = .9;
-    ctx.beginPath(); ctx.moveTo(0, -5); ctx.quadraticCurveTo(2, 0, 7, 3.8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(1, -5); ctx.quadraticCurveTo(2.6, 1, 7.9, 3.4); ctx.stroke();
+    ctx.fillStyle = '#EBF1EF';
+    ctx.beginPath(); ctx.arc(2.3, -4.4, .7, 0, Math.PI * 2); ctx.fill();
 
     if (plow.carriedSnow > 0) {
-      const rise = 3 + Math.min(1, plow.carriedSnow / CAPACITY) * 10;
-      const ripple = lowered ? Math.sin(plow.wheelAngle * 1.7) * .8 : 0;
-      ctx.fillStyle = theme.snowFill;
+      const rise = 2 + Math.sqrt(plow.carriedSnow / CAPACITY) * 8;
+      const ripple = Math.sin(plow.wheelAngle * 2.6) * 1.15 * plow.bladeTravel;
+      const snowFront = ctx.createLinearGradient(0, 3 - rise, 2, 5);
+      snowFront.addColorStop(0, '#FBFCF8');
+      snowFront.addColorStop(.57, theme.snowFill);
+      snowFront.addColorStop(1, '#ADCAD8');
+      ctx.fillStyle = snowFront;
       ctx.beginPath();
       ctx.moveTo(7, 4);
-      ctx.bezierCurveTo(8, 3 - rise, 14, 2 - rise + ripple, 17, 4 - rise * 0.48);
-      ctx.quadraticCurveTo(22, 2 - rise * 0.36, 22, 4);
+      ctx.bezierCurveTo(7.8, 3 - rise, 11.2, 2 - rise + ripple, 13, 4 - rise * 0.48);
+      ctx.quadraticCurveTo(16, 2 - rise * 0.32, 16.3, 4.7);
       ctx.closePath();
       ctx.fill();
     }
@@ -388,13 +442,13 @@ export class PlowSystem {
   private drawTire(ctx: CanvasRenderingContext2D, x: number, rotation: number): void {
     const r = WHEEL_RADIUS;
     ctx.save(); ctx.translate(x, -r); ctx.rotate(rotation);
-    ctx.fillStyle = '#414F59'; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#485963'; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#778995'; ctx.lineWidth = .75;
     ctx.beginPath();
-    for (let i = 0; i < 9; i++) {
-      const angle = i * Math.PI * 2 / 9;
+    for (let i = 0; i < 10; i++) {
+      const angle = i * Math.PI * 2 / 10;
       ctx.moveTo(Math.cos(angle) * (r - .55), Math.sin(angle) * (r - .55));
-      ctx.lineTo(Math.cos(angle + .12) * (r - 1.7), Math.sin(angle + .12) * (r - 1.7));
+      ctx.lineTo(Math.cos(angle + .16) * (r - 1.7), Math.sin(angle + .16) * (r - 1.7));
     }
     ctx.stroke();
     ctx.fillStyle = '#AAC1C8'; ctx.beginPath(); ctx.arc(0, 0, r * .53, 0, Math.PI * 2); ctx.fill();
@@ -402,5 +456,7 @@ export class PlowSystem {
     ctx.beginPath(); ctx.moveTo(-2.3, .8); ctx.lineTo(2.3, -.8); ctx.moveTo(-.8,-2.3); ctx.lineTo(.8,2.3); ctx.stroke();
     ctx.fillStyle = '#ECF1ED'; ctx.beginPath(); ctx.arc(0, 0, 1.1, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
+    ctx.strokeStyle = 'rgba(200,218,221,.32)'; ctx.lineWidth = .6;
+    ctx.beginPath(); ctx.arc(x, -r, r - .28, Math.PI * 1.08, Math.PI * 1.65); ctx.stroke();
   }
 }
