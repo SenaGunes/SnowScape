@@ -1,0 +1,355 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { SnowEngine } from '../src/engine/SnowEngine.ts';
+import { PhysicsWorld } from '../src/engine/PhysicsWorld.ts';
+import { ParticleSystem } from '../src/engine/ParticleSystem.ts';
+import { PlowSystem } from '../src/engine/PlowSystem.ts';
+import { createSnowmanFromBalls, findStackTarget } from '../src/engine/stacking.ts';
+import { THEMES } from '../src/themes/themes.ts';
+import { DEFAULT_STATE } from '../shared/types.ts';
+
+test('SnowEngine: snow accumulates, smooths, scoops, and resizes cleanly', () => {
+  const snow = new SnowEngine(1200, 800);
+  const before = snow.getHeightAt(600);
+  snow.addSnowAt(600, 24, 15);
+  const afterAdd = snow.getHeightAt(600);
+  assert.ok(afterAdd > before, 'Snow height should increase after addSnowAt');
+
+  const scooped = snow.scoopSnow(600, 24, 10);
+  assert.ok(scooped > 0, 'Scooping should return positive collected snow');
+  assert.ok(snow.getHeightAt(600) < afterAdd, 'Snow height should decrease after scooping');
+
+  snow.resize(1920, 1080);
+  assert.ok(snow.getSurfaceY(960, 1080) < 1080, 'Surface Y should stay above screen bottom after resize');
+});
+
+test('Plow dispatches only above threshold, prioritizes dense zones and cycles after exit', () => {
+  const width = 1000;
+  const height = 700;
+  const snow = new SnowEngine(width, height);
+  const particles = new ParticleSystem();
+  const plows = new PlowSystem();
+  plows.syncCount(2, width);
+  let credited = 0;
+  const keepSculptureSupported = (x) => Math.abs(x - 795) > 16;
+  const tick = () => plows.update(0.05, width, height, snow, particles,
+    (amount) => { credited += amount; }, keepSculptureSupported);
+  for (let i = 0; i < 60; i++) tick();
+  assert.equal(plows.getPlows().length, 0);
+
+  for (let x = 123; x <= 248; x += 12) snow.addSnowAt(x, 13, 13);
+  for (let x = 755; x <= 905; x += 12) snow.addSnowAt(x, 13, 28);
+  const initialDepth = snow.getHeightAt(847);
+  const protectedDepth = snow.getHeightAt(795);
+  const pileDepth = snow.getHeightAt(948);
+  let firstExit = false;
+  let firstStarted = false;
+  let secondStarted = false;
+  const seen = new Set();
+  for (let i = 0; i < 900; i++) {
+    tick();
+    const active = plows.getPlows();
+    assert.ok(active.length <= 1);
+    const vehicle = active[0];
+    if (!vehicle) {
+      if (firstStarted) firstExit = true;
+      continue;
+    }
+    if (!firstStarted) {
+      firstStarted = true;
+      assert.equal(vehicle.id, 0);
+      assert.ok(vehicle.x > width && vehicle.zone.start >= 700);
+    }
+    if (vehicle.id === 1) {
+      assert.ok(firstExit);
+      secondStarted = true;
+      break;
+    }
+    seen.add(vehicle.mode);
+    if (vehicle.mode === 'exit') assert.ok(vehicle.dir === 1 || vehicle.x <= width);
+  }
+  assert.ok(secondStarted);
+  assert.deepEqual([...seen], ['approach', 'clear', 'deliver', 'exit']);
+  assert.ok(snow.getHeightAt(847) < initialDepth);
+  assert.equal(snow.getHeightAt(795), protectedDepth);
+  assert.ok(snow.getHeightAt(948) > pileDepth);
+  const pile = snow.getHeightAt(948);
+  assert.ok(snow.scoopSnow(948, 12, 3) > 0);
+  assert.ok(snow.getHeightAt(948) < pile);
+  assert.ok(credited > 0);
+});
+
+test('PhysicsWorld & stacking: snowballs spawn, roll, and stack into 2-tier and 3-tier snowmen', () => {
+  const snow = new SnowEngine(1280, 720);
+  const particles = new ParticleSystem();
+  const physics = new PhysicsWorld(1280, 720);
+
+  const base = physics.spawnBall(400, 640, 34);
+  const top = physics.spawnBall(402, 595, 22);
+  physics.startDrag(top, 402, 595);
+
+  const preview2 = findStackTarget(top, physics.getBalls(), [], () => ({
+    centerX: 0,
+    headCenterY: 0,
+    headRadius: 0
+  }));
+  assert.ok(preview2 && preview2.targetType === 'ball', 'Should detect valid 2-ball stack target');
+
+  const sm = createSnowmanFromBalls(base.radius, top.radius, preview2.snapX, 1280);
+  assert.equal(sm.radii.length, 2);
+
+  // Test 3rd snowball upgrade onto 2-tier snowman
+  const head = physics.spawnBall(400, 520, 17);
+  physics.startDrag(head, 400, 520);
+  const preview3 = findStackTarget(head, [], [sm], () => ({
+    centerX: 400,
+    headCenterY: 570,
+    headRadius: 22
+  }));
+  assert.ok(preview3 && preview3.targetType === 'snowman', 'Should detect valid 3rd-tier upgrade target');
+
+  // Verify ball grows while rolled along ground
+  const roller = physics.spawnBall(200, snow.getSurfaceY(200, 720) - 18, 18);
+  const initialR = roller.radius;
+  physics.startDrag(roller, 200, snow.getSurfaceY(200, 720) - 18);
+  for (let x = 210; x <= 320; x += 10) {
+    physics.moveDrag(x, snow.getSurfaceY(x, 720) - 18, snow, particles);
+  }
+  assert.ok(roller.radius > initialR, 'Rolling snowball across snowbank should grow radius');
+});
+
+test('Themes & Default State: all 5 themes and valid defaults exist', () => {
+  const themeKeys = Object.keys(THEMES);
+  assert.equal(themeKeys.length, 5);
+  assert.equal(DEFAULT_STATE.settings.targetFps, 60);
+  assert.equal(DEFAULT_STATE.settings.theme, 'pastel-morning');
+});
+
+test('A snowball does not grow while dragged across the compacted base', () => {
+  const snow = new SnowEngine(900, 600);
+  for (let x = 0; x < 900; x += 12) snow.scoopSnow(x, 16, 100);
+  const physics = new PhysicsWorld(900, 600);
+  const particles = new ParticleSystem();
+  const ball = physics.spawnBall(160, snow.getSurfaceY(160) - 18, 18);
+  physics.startDrag(ball, 160, ball.body.position.y);
+  for (let x = 165; x <= 410; x += 5) {
+    physics.moveDrag(x, snow.getSurfaceY(x) - 18, snow, particles);
+  }
+  assert.equal(ball.radius, 18);
+  assert.equal(snow.getHeightAt(225), 8);
+});
+
+test('A partially cleared zone gets a reverse pass during the same mission', () => {
+  const snow = new SnowEngine(800, 600);
+  for (let x = 0; x < 800; x += 4) snow.scoopSnow(x, 4, 100);
+  for (let x = 86; x < 295; x += 4) snow.addSnowAt(x, 4, 12.5);
+  const plows = new PlowSystem();
+  const particles = new ParticleSystem();
+  plows.syncCount(1, 800);
+  const passes = new Set();
+  for (let frame = 0; frame < 300; frame++) {
+    plows.update(0.05, 800, 600, snow, particles, () => {});
+    const vehicle = plows.getPlows()[0];
+    if (vehicle?.mode === 'clear') passes.add(vehicle.passes + ':' + vehicle.dir);
+  }
+  assert.ok(passes.has('0:1') && passes.has('1:-1'));
+});
+
+test('Branch snow accretes with weather, shakes once per cooldown and lands as usable ground snow', async () => {
+  const { TreeSnow } = await import('../src/engine/TreeSnow.ts');
+  const snow = new SnowEngine(1000, 700);
+  const particles = new ParticleSystem();
+  const trees = new TreeSnow();
+  trees.layout(1000, 700);
+  const tree = trees.trees[13];
+  assert.equal(trees.hit(tree.x, tree.y - tree.scale * 20), tree);
+  const initial = tree.snow;
+  trees.update(10, 0, snow);
+  assert.equal(tree.snow, initial);
+  trees.update(10, 100, snow);
+  assert.ok(tree.snow > initial + 20);
+  const depth = snow.getHeightAt(tree.x);
+  trees.shake(tree, 1, particles);
+  const remaining = tree.snow;
+  assert.ok(remaining < initial);
+  trees.shake(tree, 1, particles);
+  assert.equal(tree.snow, remaining);
+  assert.equal(snow.getHeightAt(tree.x), depth);
+  trees.update(1, 0, snow);
+  assert.ok(snow.getHeightAt(tree.x) > depth);
+  assert.ok(snow.scoopSnow(tree.x, 17, 2) > 0);
+});
+
+test('Grounded snowmen have clearance and stop both thrown and dragged snowballs', async () => {
+  const { placeSnowman, snowmanCircles } = await import('../src/engine/snowmanGeometry.ts');
+  const snow = new SnowEngine(800, 600);
+  const physics = new PhysicsWorld(800, 600);
+  const particles = new ParticleSystem();
+  const main = createSnowmanFromBalls(29, 20, 400, 800);
+  assert.equal(main.customization.outfit, 'none');
+  assert.equal(main.customization.accessory, 'none');
+  const next = createSnowmanFromBalls(28, 19, 410, 800);
+  const placed = placeSnowman({ ...next, bottomOffset: 80 }, [main], 800);
+  assert.ok(placed && Math.abs(placed.xRatio - main.xRatio) * 800 >= 59.99 && placed.bottomOffset === 0);
+  const ground = snow.getSurfaceY(400);
+  const circles = snowmanCircles({ ...main, bottomOffset: 80 }, 400, ground);
+  assert.ok(circles[0].y + circles[0].radius >= ground);
+  physics.syncSnowmen([{ id: main.id, circles }]);
+  const ball = physics.spawnBall(332, circles[0].y, 18, 12);
+  for (let tick = 0; tick < 18; tick++) physics.update(1/60, snow, particles);
+  assert.ok(ball.body.position.x < 375);
+  physics.startDrag(ball, ball.body.position.x, ball.body.position.y);
+  physics.moveDrag(485, circles[0].y, snow, particles);
+  assert.ok(ball.body.position.x < 375);
+});
+
+test('Even severe drifts use one truck at a time and the next truck follows the exit', () => {
+  const width = 1100;
+  const snow = new SnowEngine(width, 700);
+  const particles = new ParticleSystem();
+  const plows = new PlowSystem();
+  plows.syncCount(3, width);
+  for (let x = 86; x < 1014; x += 7) {
+    if (x < 270 || x > 830) snow.addSnowAt(x, 15, 45);
+  }
+  let first = false;
+  let exited = false;
+  let second = false;
+  for (let i = 0; i < 500 && !second; i++) {
+    plows.update(.05, width, 700, snow, particles, () => {});
+    const active = plows.getPlows();
+    assert.ok(active.length < 2);
+    if (active[0]?.id === 0) first = true;
+    if (first && active.length === 0) exited = true;
+    if (active[0]?.id === 1) second = true;
+  }
+  assert.ok(first && exited && second);
+});
+
+test('Plow reverses when a new obstacle blocks its work and leaves when both return routes close', () => {
+  for (const boxedIn of [false, true]) {
+    const width = 1100;
+    const snow = new SnowEngine(width, 700);
+    const particles = new ParticleSystem();
+    const plows = new PlowSystem();
+    plows.syncCount(1, width);
+    for (let x = 175; x < 250; x += 7) snow.addSnowAt(x, 16, 55);
+    const tick = (canClear) => plows.update(.05, width, 700, snow, particles, () => {}, canClear);
+    for (let i = 0; i < 120 && plows.getPlows()[0]?.mode !== 'clear'; i++) tick();
+    const truck = plows.getPlows()[0];
+    assert.equal(truck?.mode, 'clear');
+    const x = truck.x;
+    const obstacles = boxedIn ? [x + 29, x - 29] : [x + 29];
+    const canClear = (at) => obstacles.every((center) => Math.abs(at - center) > 12);
+    for (let i = 0; i < 12; i++) tick(canClear);
+    assert.equal(truck.x, x);
+    let recovered = false;
+    let backedUp = false;
+    for (let i = 0; i < 160 && plows.getPlows().length; i++) {
+      tick(canClear);
+      recovered ||= truck.laneOffset > 0;
+      backedUp ||= truck.x < x;
+    }
+    assert.equal(plows.getPlows().length, 0);
+    assert.equal(recovered, boxedIn);
+    assert.ok(backedUp && truck.x < 0);
+  }
+});
+
+test('Gifts fall, bounce, stay on the snow, open once and award unique inventory', async () => {
+  const { GiftSystem, MAX_GIFTS } = await import('../src/engine/GiftSystem.ts');
+  const { GIFT_REWARDS, sanitizeGiftRewards } = await import('../shared/giftRewards.ts');
+  const gift = new GiftSystem();
+  const snow = new SnowEngine(1000, 700);
+  const particles = new ParticleSystem();
+  for (let i = 0; i < MAX_GIFTS; i++) assert.ok(gift.drop(310 + i * 110, 200, 22));
+  assert.equal(gift.drop(200, 100, 0), false);
+  const first = gift.boxes[0];
+  assert.equal(gift.open(first.id, [], particles), null);
+  gift.update(.05, 1000, 700, snow, particles);
+  assert.ok(first.vy > 18 && first.y > 200 && first.angle !== 0);
+  for (let i = 0; i < 80 && first.phase === 'fall'; i++) gift.update(.05, 1000, 700, snow, particles);
+  assert.equal(first.phase, 'bounce');
+  assert.ok(first.vy < 0);
+  for (let i = 0; i < 20; i++) gift.update(.05, 1000, 700, snow, particles);
+  assert.equal(first.phase, 'landed');
+  assert.equal(gift.hit(first.x, first.y), first);
+  snow.addSnowAt(first.x, 20, 6);
+  gift.update(.05, 1000, 700, snow, particles);
+  assert.equal(first.y + first.size * .75, snow.getSurfaceY(first.x, 700));
+  const unlocked = Object.keys(GIFT_REWARDS).filter((id) => id !== 'lantern');
+  assert.equal(gift.open(first.id, unlocked, particles).reward, 'lantern');
+  assert.equal(first.phase, 'opening');
+  assert.equal(gift.open(first.id, [], particles), null);
+  for (let i = 0; i < 20; i++) gift.update(.05, 1000, 700, snow, particles);
+  assert.ok(!gift.boxes.includes(first));
+  assert.deepEqual(sanitizeGiftRewards(['lantern','bogus','lantern','frost-cap']), ['lantern','frost-cap']);
+  assert.deepEqual(sanitizeGiftRewards(undefined), []);
+});
+
+test('Snowfall increases ground depth over time at nonuniform locations', () => {
+  const width = 800;
+  const snow = new SnowEngine(width, 550);
+  const samples = Array.from({ length: 40 }, (_, index) => index * 20);
+  const before = samples.map((x) => snow.getHeightAt(x));
+  for (let i = 0; i < 550; i++) snow.update(0.05, 100, 4, false);
+  const gains = samples.map((x, index) => snow.getHeightAt(x) - before[index]);
+  assert.ok(gains.reduce((total, gain) => total + gain, 0) > 5);
+  assert.ok(Math.max(...gains) - Math.min(...gains) > 0.5);
+});
+
+test('Forest groups stay spread across three layers and preserve their branch state during resize', async () => {
+  const { TreeSnow } = await import('../src/engine/TreeSnow.ts');
+  const trees = new TreeSnow();
+  trees.layout(1853, 1080);
+  assert.equal(trees.trees.length, 91);
+  assert.equal(new Set(trees.trees.map((tree) => tree.layer)).size, 3);
+  assert.ok(trees.trees.every(({ x, y, scale }) => x > 0 && x < 1853 && y > 1080 * 0.65 && scale > 0));
+  const before = trees.trees.map(({ x, snow }) => ({ ratio: x / 1853, snow }));
+  trees.layout(1280, 720);
+  trees.trees.forEach(({ x, snow }, index) => {
+    assert.ok(Math.abs(x / 1280 - before[index].ratio) < 1e-9);
+    assert.equal(snow, before[index].snow);
+  });
+});
+
+test('Heavy snowfall produces deeper usable drifts than light snowfall', (context) => {
+  let seed = 8963;
+  context.mock.method(Math, 'random', () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  });
+  const measure = (density) => {
+    seed = 8963;
+    const snow = new SnowEngine(960, 540);
+    for (let frame = 0; frame < 1300; frame++) snow.update(0.05, density, 8, false);
+    return Math.max(...Array.from({ length: 120 }, (_, i) => snow.getHeightAt(i * 8)));
+  };
+  assert.ok(measure(100) > measure(20) + 4);
+});
+
+
+test('An obstacle appearing on the exit route makes the truck use the opposite edge', () => {
+  const width = 950;
+  const snow = new SnowEngine(width, 700);
+  const particles = new ParticleSystem();
+  const plows = new PlowSystem();
+  plows.syncCount(1, width);
+  for (let x = 99; x < 255; x += 7) snow.addSnowAt(x, 14, 49);
+  const tick = (canClear) => plows.update(.05, width, 700, snow, particles, () => {}, canClear);
+  let truck;
+  for (let i = 0; i < 400; i++) {
+    tick();
+    truck = plows.getPlows()[0];
+    if (truck?.mode === 'exit') break;
+  }
+  assert.equal(truck?.mode, 'exit');
+  assert.equal(truck.returnSide, 1);
+  const obstacle = truck.x - 29;
+  const canClear = (x) => Math.abs(x - obstacle) > 14;
+  for (let i = 0; i < 340 && plows.getPlows().includes(truck); i++) tick(canClear);
+  assert.equal(plows.getPlows().includes(truck), false);
+  assert.equal(truck.returnSide, -1);
+  assert.equal(truck.bypass, false);
+  assert.ok(truck.x > width);
+});

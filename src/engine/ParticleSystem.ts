@@ -1,0 +1,142 @@
+export type ParticleKind = 'snow-puff' | 'smoke' | 'sparkle' | 'confetti';
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  kind: ParticleKind;
+}
+
+export class ParticleSystem {
+  private smokeStamp: HTMLCanvasElement | null = null;
+  private particles: Particle[] = [];
+  private readonly maxParticles = 260;
+
+  public emit(
+    kind: ParticleKind,
+    x: number,
+    y: number,
+    count: number,
+    colors: string[] = ['#FFFFFF']
+  ): void {
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length >= this.maxParticles) {
+        this.particles.shift();
+      }
+      const angle = Math.random() * Math.PI * 2;
+      const speed =
+        kind === 'smoke'
+          ? 8 + Math.random() * 10
+          : kind === 'confetti'
+            ? 35 + Math.random() * 75
+            : 18 + Math.random() * 45;
+
+      this.particles.push({
+        x,
+        y,
+        vx: kind === 'smoke' ? (Math.random() - 0.5) * 10 : Math.cos(angle) * speed,
+        vy:
+          kind === 'smoke'
+            ? -(14 + Math.random() * 14)
+            : kind === 'sparkle'
+              ? -Math.abs(Math.sin(angle) * speed) - 10
+              : Math.sin(angle) * speed - 18,
+        radius:
+          kind === 'smoke'
+            ? 1.6 + Math.random() * 2.2
+            : kind === 'confetti'
+              ? 3 + Math.random() * 2.5
+              : 2 + Math.random() * 2.8,
+        life: 0,
+        maxLife:
+          kind === 'smoke'
+            ? 2.8 + Math.random() * 1.6
+            : kind === 'confetti'
+              ? 1.4 + Math.random() * 0.7
+              : 0.55 + Math.random() * 0.45,
+        color: colors[i % colors.length],
+        kind
+      });
+    }
+  }
+
+  public update(dt: number, windStrength: number): void {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+
+      if (p.kind === 'smoke') {
+        p.vx += (windStrength * 0.35 - p.vx) * dt * 0.8;
+        p.radius += dt * 3.2;
+      } else if (p.kind === 'confetti' || p.kind === 'snow-puff') {
+        p.vy += 120 * dt;
+        p.vx *= 1 - dt * 1.4;
+      } else {
+        p.vy += 20 * dt;
+      }
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+  }
+
+  private getSmokeStamp(ctx: CanvasRenderingContext2D): HTMLCanvasElement {
+    if (this.smokeStamp) return this.smokeStamp;
+    const stamp = ctx.canvas.ownerDocument.createElement('canvas');
+    stamp.width = stamp.height = 32;
+    const paint = stamp.getContext('2d')!;
+    const gradient = paint.createRadialGradient(16, 16, 1, 16, 16, 16);
+    gradient.addColorStop(0, '#EDF1F6');
+    gradient.addColorStop(0.5, 'rgba(229,236,243,0.44)');
+    gradient.addColorStop(1, 'rgba(229,236,243,0)');
+    paint.fillStyle = gradient;
+    paint.fillRect(0, 0, 32, 32);
+    this.smokeStamp = stamp;
+    return stamp;
+  }
+
+  public draw(ctx: CanvasRenderingContext2D): void {
+    if (this.particles.length === 0) return;
+    ctx.save();
+    for (const p of this.particles) {
+      const progress = p.life / p.maxLife;
+      const alpha = p.kind === 'smoke' ? (1 - progress) * 0.17 : (1 - progress) * 0.88;
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.fillStyle = p.color;
+
+      if (p.kind === 'smoke') {
+        const r = p.radius * 1.4;
+        ctx.drawImage(this.getSmokeStamp(ctx), p.x - r, p.y - r, r * 2, r * 2);
+      } else if (p.kind === 'sparkle') {
+        ctx.beginPath();
+        const r = p.radius;
+        ctx.moveTo(p.x, p.y - r * 1.5);
+        ctx.lineTo(p.x + r * 0.45, p.y - r * 0.45);
+        ctx.lineTo(p.x + r * 1.5, p.y);
+        ctx.lineTo(p.x + r * 0.45, p.y + r * 0.45);
+        ctx.lineTo(p.x, p.y + r * 1.5);
+        ctx.lineTo(p.x - r * 0.45, p.y + r * 0.45);
+        ctx.lineTo(p.x - r * 1.5, p.y);
+        ctx.lineTo(p.x - r * 0.45, p.y - r * 0.45);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'confetti') {
+        ctx.fillRect(p.x - p.radius, p.y - p.radius * 0.6, p.radius * 2, p.radius * 1.2);
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+}

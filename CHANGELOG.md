@@ -1,0 +1,63 @@
+# Değişiklik Günlüğü
+
+## [1.4.0] — 2026-11-29
+
+- Kar küreme araçları yoğun bölgeleri önceliklendirir ve tek tek göreve çıkar. Engelli rotalarda geri çekilir, çıkış yönünü değiştirebilir ve iki güzergâh da kapalıysa nesnelere temas etmeden arka şeritten ayrılır.
+- Pastel kızak animasyonuna geyik adımları, hareketli koşum halatları, Noel Baba’nın el sallaması ve yumuşak irtifa değişimi eklendi.
+- Küçük kurdeleli hediyeler dönerken hızlanır, zeminde kar sıçratıp seker ve açılırken kapakları ayrılır. Ekranda aynı anda en fazla üç hediye bulunur.
+- Hediyelerden Kırağı Beresi, Buz Mavisi Atkı, Kış Feneri veya Çam Dalı kazanılabilir. Açılan ödüller mevcut kayıt dosyasına eklenir ve kişiselleştirme panelinde kullanılabilir. Tamamlanan koleksiyonda hediyeler kar rezervi kazandırmaya devam eder.
+- Katmanlı orman, farklı kotlardaki köy evleri, karlı yollar, ahşap çitler, lambalar ve istasyon ayrıntıları bu sürümde paketlendi.
+
+## [1.3.0] — 2026-11-29
+
+- Katmanlı tepelerin önünde iki küçük ev kümesi, farklı derinliklerde çam grupları ve küçük, yumuşak duman parçacıkları.
+- Kar yağdıkça dallarda kar birikiyor. Ağacı tıklamak veya kısa bir hareketle sallamak, dal karının bir kısmını kullanılabilir zemin karına aktarıyor.
+- Kardan adamlar zemine oturuyor. Yerleştirme sırasında aralarında boşluk bırakılıyor ve gevşek kar topları gövdeleriyle çarpışıyor. Yeni karakterler sade yüz ifadelerinden biriyle, aksesuar ve kıyafet olmadan başlıyor.
+- Kar topları yuvarlandıkları hat boyunca kar alıyor. Büyüme miktarı toplanan kara ve topun boyutuna bağlı.
+- Küreme araçları yoldaki nesneler için duruyor. İki uzak bölge çok yoğun kar aldığında ayrı rotalarda iki araç görev yapabiliyor. Normal koşullarda araçlar sırayla çalışıyor.
+- Ayarlarda Çevre ve Canlı Dünya kategorisi ile kişiselleştirme alanlarında erişilebilir etiketler. Kar sayacı eldeki rezervi ve kar topunun maliyetini gösteriyor.
+
+## [1.2.0] — 2026-11-28
+
+### Çevre ve karakterler
+
+- Kış çevresi ekranın alt bölümünde pastel karlı tepeler, çam kümeleri ve küçük ahşap evler olarak yeniden çizildi.
+- Tren ve vagonlar tepelerin arasındaki demiryolunu izliyor. Noel Baba ve geyikler ortak hareket eden bir kızak ekibi olarak çiziliyor.
+- Hayvanlar kar yüzeyini takip ediyor. Hediye, kızak geçişinde bırakılıyor.
+- Küreme araçları, kar topları ve kardan adam gövdeleri yumuşak gölge ve ortak renklerle Canvas üzerinde çiziliyor.
+
+### Kar küreme
+
+- Araçlar, bölgesel kar ortalaması eşik değerini geçtiğinde en yoğun bölgeye gönderiliyor.
+- Her görev kenardan giriş, temizlik, toplama alanına boşaltma ve sahneden çıkış içeriyor. İhtiyaç sürdüğünde araçlar sıradaki görevi devralıyor.
+- Yoğun karda hız düşüyor ve bıçak daha fazla kar alıyor. Gerektiğinde araç aynı bölgeden tekrar geçiyor.
+- Toplanan karın bir kısmı toplanabilir yığın olarak zemine bırakılıyor. Kar toplarını ve kardan adamları taşıyan zemin hücreleri korunuyor.
+
+### Windows
+
+- Yerel imleç konumu, boş alanların tıklamayı Windows’a geçirmesi ve kontrol çubuğunun fareyi tekrar yakalaması için kullanılıyor.
+
+## [1.1.0] — 2026-11-28
+
+### Görünüm
+
+- Özgün guaj kış vadisi, tema renklendirmesi ve ayarlanabilir sahne opaklığı.
+- Farklı hız, boyut ve saydamlıktaki ön ve arka plan kar taneleri.
+- Dokulu kar topları ve karakter gövdeleri, örme kıyafet ayrıntıları ve görsel kişiselleştirme kartları.
+- Resimli kar küreme aracı, Noel Baba ve kızak, geyik, tren, penguen, kedi ve tavşan.
+
+### Etkileşim
+
+- Düzensiz kar örtüsü ve kare süresine bağlı dengeli yumuşatma.
+- Küreme bıçağında yük birikimi, dönen jant ayrıntıları ve geçici tekerlek izleri.
+- Toplanan kar miktarına bağlı kar topu büyümesi, en yakın uyumlu hedefe hizalanma ve birleşme animasyonu.
+- Beş ayar kategorisi ve kontrol çubuğunda SVG simgeler.
+
+### Windows ve performans
+
+- Duraklatma ve gizlemede simülasyon çizim döngüsünün durdurulması.
+- Opaklık ve tema değişene kadar sahne katmanını önbellekte tutma ve WebP görsel dosyaları.
+- Yeniden boyutlandırmada ekran dinleyicileri ve yüklenen kayıt durumunun korunması.
+- Bekleyen kayıtların normal çıkışta yazılması ve v1.0 yerel JSON şemasının korunması.
+- Geliştirme komutunda doğrudan Electron başlatma ve kapanışta Vite sürecini temizleme.
+- Windows x64 kurulum ve taşınabilir paket hedefleri.

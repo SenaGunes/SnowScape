@@ -1,0 +1,135 @@
+# SnowScape — Test ve Doğrulama Raporu
+
+## 1. Test Ortamı
+- **İşletim Sistemi**: Windows (10.0.19045 / x64)
+- **Node.js**: v26.13.1
+- **Electron**: v33.4.11
+- **Paketleyici**: electron-builder v25.1.8, Vite v5.4.21, TypeScript v5.6+
+
+## 2. Tip Kontrolü (`npm run typecheck`)
+- **Komut**: `tsc --noEmit && tsc -p tsconfig.node.json --noEmit`
+- **Sonuç**: Başarılı (çıkış kodu `0`, hata yok).
+
+## 3. Birim ve Entegrasyon Testleri (`npm test`)
+- **Komut**: `node --experimental-strip-types tests/run-tests.mjs`
+- **Sonuç**: **4 / 4 test geçti** (toplam süre ~26.6 ms).
+  1. `SnowEngine: snow accumulates, smooths, scoops, and resizes cleanly` — Geçti (4.48 ms)
+  2. `PlowSystem: spawns requested count and delivers cleared snow to reserve` — Geçti (5.00 ms)
+  3. `PhysicsWorld & stacking: snowballs spawn, roll, and stack into 2-tier and 3-tier snowmen` — Geçti (5.48 ms)
+  4. `Themes & Default State: all 5 themes and valid defaults exist` — Geçti (0.12 ms)
+
+## 4. Canlı Geliştirme Çalıştırması (`npm run dev`)
+- **Doğrulanan Davranış**:
+  - Electron ana süreç TypeScript derlemesi ve Vite dev sunucusu (`http://localhost:5173/`, 396 ms) hatasız başlatıldı.
+  - Başlangıçta ortamda bulunabilen `ELECTRON_RUN_AS_NODE` değişkeninin Electron'u Node modunda açmasını önlemek için `scripts/dev.mjs` içinde temizleme uygulandı; ardından 4 Electron süreci (ana süreç, GPU, renderer, yardımcı) hatasız çalıştı (`stderr` boş).
+
+## 5. Üretim Derlemesi ve Windows EXE Paketleme (`npm run dist`)
+- **Komut**: `npm run build && electron-builder --win nsis portable`
+- **Renderer Derlemesi (`vite build`)**: 47 modül dönüştürüldü (`dist/index.html` 0.42 kB, CSS 3.53 kB, JS 294.51 kB, süre 949 ms).
+- **Üretilen Çıktılar (`release/`)**:
+  - `release/SnowScape-Setup-1.0.0-x64.exe` — 82.430.257 bayt (NSIS kurulum sihirbazı)
+  - `release/SnowScape-Portable-1.0.0-x64.exe` — 82.284.704 bayt (taşınabilir EXE)
+  - `release/win-unpacked/SnowScape.exe` — paketlenmiş çalıştırılabilir dosya
+- **Paketlenmiş EXE Çalışma Testi**: `release/win-unpacked/SnowScape.exe` başlatıldığında 4 saniye sonra `HasExited: False` (`running`) olarak doğrulandı; 4 adet `SnowScape` süreci (toplam ~369 MB çalışma kümesi) aktif kaldı.
+
+## 6. Bilinen Sınırlar / Notlar
+- `electron-builder.yml` içinde yerel yönetici/sembolik bağ ayrıcalığı gerektiren `winCodeSign` çıkarımı olmadan derleme yapılabilmesi için `win.signAndEditExecutable: false` kullanılmıştır; imzasız yerel dağıtım paketleri üretilir.
+- Canvas tabanlı görsel etkileşimler (fare ile sürükleme/tıklama geçirgenliği ve sistem tepsisi menü tıklamaları) uygulama çalışma doğrulaması sırasında süreç bazlı doğrulanmıştır; fizik/biriktirme/küreme/birleştirme mantıkları birim testleri ile kapsanmıştır.
+
+## 7. v1.1.0 doğrulaması — 28 Kasım 2026
+
+Windows 10 x64 (19045), Electron 33.4.11, Node.js 26.13.1 ve tek ekran kullanıldı. Windows görev çubuğu ekranın sağındaydı. Electron çalışma alanı 1853 × 1080, ölçek 1 oldu.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Tip kontrolü ve üretim derlemesi | Geçti |
+| Motor testleri | 5/5. Kar örtüsü, küreme rezervi, yuvarlanma, iki ve üç katlı birleşme, temalar ve sıkışmış zeminde büyümeme regresyonu. |
+| Üretim, paketlenmiş uygulama ve Portable başlatıcı | Windows duman testi geçti. Beş ayar kategorisi, 20 çizilmiş karakter kartı, duraklatma, gizleme, çıkış ve eski şemadaki kayıtla yeniden açılış denendi. |
+| Canlı dünya çizim akışı | Küreme aracı, tren, Noel Baba kızağı, geyik ve penguen çizimleri paketli uygulamada gözlendi. Kedi ve tavşan animasyonları bu koşuda ayrı ayrı gözlenmedi. |
+| Gerçek Windows masaüstü | Görev çubuğu koordinatında hit-test sonucu `Shell_TrayWnd` oldu. Açık SnowScape katmanında yerel tıklama geçirgenliği etkin durumdayken gerçek bir masaüstü simgesi fiziksel tıklamayla seçildi. |
+| Windows bildirim alanı | SnowScape simgesinin Windows UI Automation üzerinden etkinleştirilmesi ayarları açtı. |
+| Geliştirme süreçleri | Normal çıkıştan sonra Vite ve Electron dinleme portları kapandı. Bu çalışmadaki projeye ait Electron süreci kalmadı. |
+| Kurulum paketi | Setup ve Portable arşivleri okundu ve içerik bütünlüğü denetimi geçti. NSIS kurulum sihirbazı çalıştırılmadı. |
+
+Canvas ölçümü 2,2 saniyelik örneklerde ana çizim bağlamındaki kareleri sayar. Yüzdelik kare aralığı, kareler arası süredir.
+
+| Çalıştırma | 60 FPS modu | 30 FPS modu | Duraklatılmış |
+| --- | --- | --- | --- |
+| Üretim derlemesi | 59,8 FPS · p95 17,4 ms | 30,0 FPS · p95 35,9 ms | 0 kare |
+| Paketli uygulama | 59,8 FPS · p95 17,3 ms | 30,0 FPS · p95 33,6 ms | 0 kare |
+| Portable | 50,7 FPS · p95 17,3 ms | 30,0 FPS · p95 33,7 ms | 0 kare |
+
+Windows 11, farklı DPI ve çoklu ekran kombinasyonları bu oturumda denenmedi. Paketler imzasızdır.
+
+## 8. v1.2.0 doğrulaması
+
+Doğrulama Windows 10 x64, Electron 33.4.11 ve 1853 × 1080 birincil çalışma alanında, geçici kullanıcı profilleriyle yapıldı.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Tip kontrolü ve derleme | Geçti. |
+| Motor testleri | 6/6. Küreme eşiği, öncelik, araç sırası, aynı görevde ters yönde yeniden geçiş, zemindeki azalma, korunmuş kar hücreleri ve yığından tekrar kar alma doğrulandı. Kar topu fiziği, birleşme ve tema testleri de geçti. |
+| Gerçek Electron sahnesi | Bölgesel kar test girdileri iki ayrı bölgeye uygulandı. Sağdaki yoğun bölgeye ilk araç gönderildi. Sağ kenardan çıkış tamamlandıktan sonra ikinci araç sol kenardan girdi, yükünü bıraktı ve sol kenardan çıktı. |
+| Kar dengesi | İlk görevin örnek noktasında kar derinliği 60,6’dan 39,2 Canvas pikseline indi. Sağ toplama alanındaki yığın 26,9’dan 62,0’a çıktı. |
+| Çevre | Üst sahne örneği tam saydamdı. Çizim takibinde tren, kızak ekibi, kızağın bıraktığı hediye, penguen, kedi ve tavşan gözlendi. |
+| Yerel fare etkileşimi | Fiziksel fare girişi kontrol çubuğunda ayarları açtı. Boş bölüme dönünce yerel tıklama geçirgenliği etkinleşti. Görev çubuğu koordinatında Windows `Shell_TrayWnd` hedefi doğrulandı. |
+| Kayıt ve arayüz | Eski şemadaki kardan adam ve ayarlar yeniden açılışta yüklendi. Beş ayar kategorisi, 20 görsel kart, duraklatma ve gizleme doğrulandı. |
+
+Canlı sahne ve görev sırası denetimini yeniden çalıştırmak için Windows PowerShell’de `npm run build:electron` komutundan sonra `$env:SNOWSCAPE_QA_LIVING = '1'` ile `node tests/windows-smoke.mjs` çalıştırılır. Test, araçları doğrudan başlatmadan kar haritasına iki yığın ekler ve gerçek çizim döngüsünde görev geçişlerini ölçer.
+
+Paketlenmiş uygulama ve Portable, ayar değişikliklerini ve kayıtlı kardan adamı yeniden açılışta geri yükleyen Windows duman testini geçti. Paketli uygulamada örnek ölçüm 58,6 ve 30,3 FPS, Portable’da 59,9 ve 30,0 FPS oldu. Her ikisinde duraklatma sırasında çizilen kare sayısı sıfırdı. Setup ve Portable arşivleri bütünlük denetiminden geçti. Kurulum sihirbazı ve Windows 11 bu oturumda çalıştırılmadı.
+
+## 9. v1.3.0 doğrulaması — 29 Kasım 2026
+
+Ortam Windows 10 x64, Electron 33.4.11 ve 1853 × 1080 çalışma alanı. Testler geçici kullanıcı profilleriyle yürütüldü.
+
+| Senaryo | Doğrulama |
+| --- | --- |
+| Kar yağışı ve zemin | Motor testi, normal kar döngüsünün zemini düzensiz biçimde yükselttiğini doğruladı. Canvas ekran görüntüsü, farklı boyut ve yoğunlukta kar tanelerini ve saydam üst alanı gösterdi. |
+| Dal karı | Yağışla yeniden birikim, art arda sallama sınırlaması ve düşen karın toplanabilir olması motor testinde geçti. Electron sahnesinde sürüklenen ağacın dal karı yaklaşık 25,1’den 9,8’e düştü. Altındaki örnek zemin derinliği 26,3’ten 28,1’e yükseldi. Aynı noktadan kar topu oluşturuldu. |
+| Kar topu ve kardan adam | Yuvarlanınca zeminden kar alma, sıkışmış zeminde büyümeme, 2 ve 3 katlı birleşme, zemine oturma, yerleşim aralığı, sade başlangıç ve fırlatılan veya sürüklenen topun gövde çarpışması motor testinde geçti. |
+| Akıllı küreme | Eşik, bölgesel öncelik, sırayla görev, ters yönde yeniden geçiş, toplama yığını, korunan zemin, yoğun iki ayrı rotada eşzamanlı görev ve yeni bir engelin önünde durup devam etme motor testleriyle doğrulandı. |
+| Yerel Windows girişi | Gerçek masaüstü simgesi seçildi. Görev çubuğu yerel pencere hedefi olarak doğrulandı. Kontrol çubuğuna fiziksel tıklama ayarları açtı, boş alana dönünce tıklama Windows’a geçti. Bildirim alanındaki SnowScape simgesi ayarları açtı. |
+
+Electron sahne testinde sağdaki daha yoğun bölgeyi birinci araç temizledi ve sağdan çıktı. Daha sonra ikinci araç soldan girip görevini tamamladı ve soldan çıktı. İlk örnek noktada kar derinliği 60,5’ten 39,4’e inerken toplama yığını 26,8’den 62,0’a yükseldi. İki araçla eşzamanlı acil görev ayrı bir motor testinde sınandı.
+
+Tren, kızak, hediye ve üç hayvan türü canlı çizimde gözlendi. Tavşan sırasını daha erken görmek için test, ilk hayvanı kendi çıkış sınırına yaklaştırdı. Kişiselleştirme testi 20 kartın çizildiğini ve yüz değişikliğinin hem arayüze hem kayda geçtiğini doğruladı.
+
+Sahneye girişte 60 FPS ayarında 59,9 FPS, sahne geçişlerinden sonraki örnekte 56,1 FPS ölçüldü. 30 FPS ayarında 30,3 FPS ölçüldü. Duraklatmada çizim sayısı sıfırdı. Bu örnekler saatler süren bir dayanıklılık testi yerine kısa ve orta süreli çalışma için alındı.
+
+Son üretim derlemesinde işaretçi hareketleriyle iki kar topu oluşturulup üst üste getirildi. Uygulama kaydına iki katmanlı, zemine oturan, şapkasız, kıyafetsiz ve aksesuarsız bir kardan adam eklendi. Bu denemede başlangıç yüzü uykulu geldi.
+
+Son Setup ve Portable arşivleri bütünlük denetiminden geçti. Paketli uygulama ve Portable geçici profilde açılış, gizleme, duraklatma, kayıt, yeniden açılış ve kişiselleştirme kontrollerini geçti. Paketli uygulama 59,8 ve 29,9 FPS, Portable 58,5 ve 30,0 FPS ölçüldü. Test süreçleri normal çıkıştan sonra kapandı. Setup sihirbazı ve Windows 11 bu oturumda çalıştırılmadı.
+
+## Orman ve köy önizlemesi — 29 Kasım 2026
+
+- Windows 10 / Electron 33.4.11, 1853 × 1080 çalışma alanı. Tip denetimi, yerel uygulama derlemesi ve 12 motor testi geçti.
+- Orman yerleşimi 72 ağacı üç derinlik sırasına dağıttı. Ekran ölçüsü değişse de ağacın konumu oransal olarak ve dal karı olduğu gibi korundu. Yoğun yağış, hafif yağıştan daha derin kar yığınları üretti.
+- Electron sahnesinde sürüklenen ağacın dal karı 38,4’ten 15,0’a inerken altındaki zemin derinliği 26,4’ten 29,0’a çıktı. Aynı noktadan kar topu oluşturuldu.
+- Birinci araç daha yoğun sağ bölgeye gidip yükü bıraktı ve sağdan çıktı. Ardından ikinci araç soldan girdi ve kendi görevini tamamlayıp soldan çıktı. İlk görevde örnek zemin derinliği 60,7’den 44,7’ye indi ve toplama noktası 26,8’den 78,0’a çıktı.
+- Rezerv görüntüsü ve kayıt değeri birlikte sınandı. Kontrol çubuğundan bir kar topu oluşturulunca ikisi de 43’ten 40’a indi.
+- Özel duvar kâğıdının renk örneği pastel katmanın eklenmediğini doğruladı. Özel kâğıt kaldırıldığında hafif geçiş geri geldi. Arka plan opaklığı sıfırken örnek piksel tam saydamdı.
+- Ağaç çizimleri önbelleğe alındıktan sonra yoğun sahne örneği 59,9 FPS, 30 FPS ayarı 30,0 FPS ve duraklatma 0 kare verdi. Kayıtlı kardan adam geri yüklendi ve 20 kişiselleştirme kartı çizildi.
+- Önizleme, Electron görüntüsünün örnek lavanta zeminle birleştirilmiş halidir. Önizleme için yeni Setup veya Portable paketi oluşturulmadı.
+
+## Katmanlı orman ve asimetrik köy önizlemesi — 29 Kasım 2026
+
+- TypeScript denetimi, üretim derlemesi ve 12 motor testi geçti. Önizlemede 91 ağaç 12 küme ve üç derinlik katmanında çizildi. Ağaçların genişlikleri, yükseklikleri ve yeşil tonları çeşitlendirildi.
+- Windows 10 / Electron, 1853 × 1080. Ağaç sürüklendikten sonra dal karı 32,3’ten 12,6’ya inerken altındaki örnek zemin derinliği 26,3’ten 28,5’e çıktı. Aynı noktadan kar topu oluşturuldu.
+- Sağdaki daha yoğun bölgeye ilk araç gitti, yükünü bıraktı ve sağdan çıktı. İkinci araç bundan sonra soldan girdi, yükünü bıraktı ve soldan çıktı. Sağ bölgede örnek kar derinliği 60,5’ten 44,6’ya, toplama noktası 26,7’den 78,0’a değişti.
+- Üst alanın ve sıfır arka plan opaklığının saydamlığı doğrulandı. Özel duvar kâğıdındaki örnek renk korundu. Kayıtlı kardan adam yeniden açılışta geri yüklendi ve 20 kişiselleştirme kartı çizildi.
+- 60 FPS ayarında 58,8 FPS, yoğun sahne örneğinde 59,5 FPS ve 30 FPS ayarında 30,0 FPS ölçüldü. Duraklatmada çizilen kare sayısı sıfırdı.
+- Önizleme Electron görüntüsünün örnek lavanta duvar kâğıdıyla birleştirilmiş halidir. Onay öncesinde yeni Setup veya Portable EXE oluşturulmadı.
+
+## 1.4.0 — Küreme kurtarma, kızak ve hediye koleksiyonu
+
+Windows 10 x64 / Electron 33.4.11, 1853 × 1080 çalışma alanı. Testler geçici kullanıcı profilleriyle yürütüldü.
+
+- Canlı sahnede ilk küreme aracı en yoğun sağ bölgeye gitti, kar bıraktı ve sağdan ayrıldı. Sonra ikinci araç soldan girip görevini tamamladı ve soldan çıktı. Sağdaki örnek zemin 60,5’ten 44,7’ye indi ve toplama yığını 26,7’den 78,0’a çıktı.
+- Motor testleri normal ve yoğun kar yükünde sırayı, engelde geri çekilmeyi, iki kapalı rotada arka şerit çıkışını ve dönüşte kapanan rotada karşı kenara yönelmeyi kapsadı. Hediye kutuları araç engel sorgusuna katılmaz.
+- Electron testinde kızak bir kenardan girip karşı kenardan çıktı ve yaklaşık 42,6 piksel irtifa değişimi gösterdi. Hediye düşme, sekme ve yerleşme aşamalarından geçti. Aynı kutuya iki tıklamada tek ödül ve 15 kar verildi. Kış Feneri kayda yazıldı, yeniden açılışta geri yüklendi ve kişiselleştirme kartından donatıldı.
+- Motor testi aynı anda üç kutu sınırını, dönme ve yerçekimini, sekmeyi, değişen kar yüzeyine oturmayı, tek açılışı, yeni koleksiyon ödülünün seçilmesini ve geçersiz/eski envanter kayıtlarının ayıklanmasını doğruladı.
+- Eski şemadaki kardan adam ve ayarlar korundu. Electron sahnesinde 60 FPS modunda yaklaşık 59,4–60,0 FPS, 30 FPS modunda 30,3 FPS ölçüldü. Duraklatmada çizilen kare sayısı sıfırdı.
+
+- Son sürümde TypeScript denetimi ve 15 motor testi geçti. Paketlenmiş uygulama ve Portable geçici profilde açılış, kapanış, kayıtla yeniden açılış, ödül kartından donatma, gizleme ve duraklatma kontrollerini geçti. Örnek ölçüm paketlenmiş uygulamada 60,4 ve 30,0 FPS, Portable’da 57,9 ve 29,9 FPS oldu.
+- Setup ve Portable arşiv bütünlüğü 7-Zip ile doğrulandı. 7-Zip her iki EXE’de bir arşiv uyarısı raporladı ve bütünlük komutu sıfır koduyla tamamlandı. Kurulum sihirbazı ve Windows 11 bu oturumda çalıştırılmadı.

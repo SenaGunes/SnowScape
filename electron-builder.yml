@@ -1,0 +1,36 @@
+appId: com.snowscape.desktop
+productName: SnowScape
+copyright: Copyright © 2026 SnowScape
+directories:
+  output: release
+  buildResources: build
+electronDist: node_modules/electron/dist
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - build/icon.ico
+  - build/icon.png
+  - package.json
+win:
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: build/icon.ico
+nsis:
+  artifactName: "${productName}-Setup-${version}-${arch}.${ext}"
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: SnowScape
+  installerLanguages:
+    - tr_TR
+    - en_US
+portable:
+  artifactName: "${productName}-Portable-${version}-${arch}.${ext}"
