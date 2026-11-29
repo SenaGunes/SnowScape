@@ -1,5 +1,6 @@
 import type { WeatherMode } from './weather';
 import type { GiftReward } from './giftRewards';
+import type { OrnamentCollection } from './ornaments';
 
 export const MAX_SNOW_RESERVE = 99_999;
 
@@ -44,6 +45,8 @@ export interface SnowScapeSettings {
   targetFps: 30 | 60;
   livingWorldEnabled: boolean;
   soundEnabled: boolean;
+  pointerSnowEnabled: boolean;
+  sweepSnowEnabled: boolean;
   soundVolume: number; // 0 .. 1
   backgroundOpacity: number; // 0 .. 1 (0 = pure transparent desktop overlay, 1 = full scenic backdrop)
   alwaysOnTop: boolean;
@@ -60,6 +63,7 @@ export interface SnowScapeState {
   snowmen: SnowmanData[];
   snowReserve: number;
   giftRewards: GiftReward[];
+  ornaments: OrnamentCollection;
 }
 
 export interface DisplayMetrics {
@@ -84,6 +88,8 @@ export const DEFAULT_SETTINGS: SnowScapeSettings = {
   targetFps: 60,
   livingWorldEnabled: true,
   soundEnabled: false,
+  pointerSnowEnabled: false,
+  sweepSnowEnabled: false,
   soundVolume: 0.35,
   backgroundOpacity: 0.72,
   alwaysOnTop: false,
@@ -99,5 +105,6 @@ export const DEFAULT_STATE: SnowScapeState = {
   settings: DEFAULT_SETTINGS,
   snowmen: [],
   snowReserve: 25,
-  giftRewards: []
+  giftRewards: [],
+  ornaments: { unlocked: [], placed: [] }
 };

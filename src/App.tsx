@@ -1,6 +1,7 @@
 import { WeatherSystem } from './engine/WeatherSystem';
 import { ballSnowMass, SNOW_PER_RESERVE } from '../shared/snowMass';
 import { GIFT_REWARDS } from '../shared/giftRewards';
+import { ORNAMENT_LABELS, placeOrnament, unlockOrnament } from '../shared/ornaments';
 import { placeSnowman, snowmanCircles } from './engine/snowmanGeometry';
 import type { WinterTree } from './engine/TreeSnow';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -26,6 +27,8 @@ import { createSnowmanFromBalls, findStackTarget } from './engine/stacking';
 import { FloatingDock } from './components/FloatingDock';
 import { SnowmanCustomizer } from './components/SnowmanCustomizer';
 import { SettingsDrawer } from './components/SettingsDrawer';
+import { OrnamentCollection } from './components/OrnamentCollection';
+import { drawOrnament } from './engine/ornamentArt';
 
 interface DragSnowmanState {
   id: string;
@@ -42,6 +45,11 @@ export const App: React.FC = () => {
   const [runtime, setRuntime] = useState<SystemRuntimeState>({ paused: false, hidden: false });
   const [selectedSnowmanId, setSelectedSnowmanId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [collectionOpen, setCollectionOpen] = useState(false);
+  const [selectedOrnament, setSelectedOrnament] = useState<number | null>(null);
+  const ornamentRef = useRef<number | null>(null);
+  const ornamentDrag = useRef<{ id: number; x: number; y: number } | null>(null);
+  ornamentRef.current = selectedOrnament !== null && !state.ornaments.placed.includes(selectedOrnament) ? selectedOrnament : null;
   const [toast, setToast] = useState<string | null>(null);
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
 
@@ -71,6 +79,8 @@ export const App: React.FC = () => {
   const ignoreMouseRef = useRef<boolean>(true);
   const toastTimerRef = useRef<number | null>(null);
   const weatherRef = useRef(new WeatherSystem());
+  const snowPointer = useRef<{ x: number; y: number } | null>(null);
+  const sweepRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -81,6 +91,28 @@ export const App: React.FC = () => {
   const scheduleSave = useCallback((nextState: SnowScapeState) => {
     void window.snowscape?.saveState(nextState);
   }, []);
+
+  const installOrnament = useCallback((id: number, x: number, y: number): boolean => {
+    const scene = sceneRef.current;
+    if (!scene || runtime.paused || runtime.hidden) return false;
+    const previous = stateRef.current;
+    const slot = scene.hitOrnamentSlot(x, y, previous.ornaments.placed);
+    const ornaments = placeOrnament(previous.ornaments, id, slot);
+    if (ornaments === previous.ornaments) return false;
+    const next = { ...previous, ornaments };
+    stateRef.current = next;
+    setState((current) => ({ ...current, ornaments }));
+    scheduleSave(next);
+    setSelectedOrnament(null);
+    soundRef.current?.playChime(880);
+    if (ornaments.placed.every((item) => item !== null)) {
+      for (const point of scene.plazaOrnamentSlots) {
+        particlesRef.current?.emit('sparkle', point.x, point.y, 2, ['#FFE7A8', '#FFF6D9']);
+      }
+      showToast('Meydan ağacı ışıldıyor!');
+    }
+    return true;
+  }, [runtime.paused, runtime.hidden, scheduleSave, showToast]);
 
   const updateSettings = useCallback(
     (patch: Partial<SnowScapeSettings>) => {
@@ -242,8 +274,15 @@ export const App: React.FC = () => {
       const weather = weatherRef.current.update(dt, settings.weatherMode);
       const precipitation = settings.snowDensity / 100 * weather.accumulation;
       scene.update(dt, settings.windStrength);
+      const pointer = pointerRef.current;
+      const previousPointer = snowPointer.current;
+      snowPointer.current = settings.pointerSnowEnabled ? pointer : null;
+      const dx = previousPointer ? pointer.x - previousPointer.x : 0;
+      const dy = previousPointer ? pointer.y - previousPointer.y : 0;
+      const wake = settings.pointerSnowEnabled && dx * dx + dy * dy >= 1 && dx * dx + dy * dy < 130 ** 2
+        ? { ...pointer, dx, dy } : undefined;
       snow.update(dt, settings.snowDensity, settings.windStrength, settings.lowPowerMode, weather,
-        settings.backgroundOpacity > 0 ? scene.lamps : []);
+        settings.backgroundOpacity > 0 ? scene.lamps : [], wake);
       const treeOverflow = scene.treeSnow.update(dt, precipitation * 100, snow);
       snowmenSys.setSnowfall(dt, precipitation);
       plows.setSnowfall(precipitation);
@@ -280,8 +319,14 @@ export const App: React.FC = () => {
         particles,
         curState.settings.backgroundOpacity > 0,
         precipitation,
-        scene.treeSnow.trees
+        scene.treeSnow.trees,
+        soundRef.current ?? undefined
       );
+      if (settings.soundEnabled && settings.soundVolume > 0) {
+        const rolling = balls.some(({ body, radius }) => Math.abs(body.velocity.x) > .6 &&
+          body.position.y + radius >= snow.getSurfaceY(body.position.x) - 5);
+        soundRef.current?.updateActivity(rolling, plows.getPlows().some((plow) => plow.mode === 'clear'), dt, settings.windStrength);
+      }
       particles.update(dt, curState.settings.windStrength);
 
       const dragged = physics.getDraggedBall();
@@ -308,7 +353,7 @@ export const App: React.FC = () => {
       const sceneryOpacity = curState.settings.backgroundOpacity;
       snow.drawFlakes(ctx, theme, 0);
       living.drawRailTraffic(ctx, width, height, scene.sceneryAlpha(sceneryOpacity));
-      scene.drawForeground(ctx, sceneryOpacity, theme, snow);
+      scene.drawForeground(ctx, sceneryOpacity, theme, snow, curState.ornaments.placed, ornamentRef.current !== null);
       snow.drawFlakes(ctx, theme, 1);
       if (curState.settings.lowPowerMode) snow.drawFlakes(ctx, theme, 2);
       snow.draw(ctx, width, height, theme);
@@ -328,6 +373,10 @@ export const App: React.FC = () => {
       physics.draw(ctx, theme, stackPreviewRef.current, snow);
       particles.draw(ctx);
       if (!curState.settings.lowPowerMode) snow.drawFlakes(ctx, theme, 2);
+      if (ornamentDrag.current) {
+        const { id, x, y } = ornamentDrag.current;
+        drawOrnament(ctx, id, x, y - 11, 1.6);
+      }
 
       ctx.restore();
     };
@@ -359,6 +408,8 @@ export const App: React.FC = () => {
       if (!physics || !snowmenSys || !snow || !living || !plows) return;
 
       const inside = x >= 0 && y >= 0 && x < viewport.width && y < viewport.height;
+      if (inside) pointerRef.current = { x, y };
+      else snowPointer.current = null;
       const el = inside ? document.elementFromPoint(x, y) : null;
       const overUi = Boolean(el && el.closest('.interactive-ui'));
       const isDraggingSomething = Boolean(physics.getDraggedBall() || dragSnowmanRef.current || treeGesture.current);
@@ -377,9 +428,11 @@ export const App: React.FC = () => {
       const overPlow = plows.hitTest(x, y, viewport.height, snow);
       const surfaceY = snow.getSurfaceY(x, viewport.height);
       const overSnowbank = y >= surfaceY - 16;
+      const overOrnamentSlot = ornamentRef.current !== null &&
+        (sceneRef.current?.hitOrnamentSlot(x, y, stateRef.current.ornaments.placed) ?? -1) >= 0;
 
       const shouldCapture = Boolean(
-        isDraggingSomething || (inside && (overUi || overSnowman || overBall || overGift || overPlow || overSnowbank || sceneRef.current?.hitTree(x, y) || sceneRef.current?.hitRoof(x, y)))
+        isDraggingSomething || ornamentDrag.current || sweepRef.current !== null || (inside && (overUi || overSnowman || overBall || overGift || overPlow || overSnowbank || overOrnamentSlot || sceneRef.current?.hitTree(x, y) || sceneRef.current?.hitRoof(x, y)))
       );
       const nextIgnore = !shouldCapture;
       if (nextIgnore !== ignoreMouseRef.current) {
@@ -398,10 +451,23 @@ export const App: React.FC = () => {
       const x = e.clientX;
       const y = e.clientY;
       pointerRef.current = { x, y };
+      if (ornamentDrag.current && (e.buttons & 1)) {
+        ornamentDrag.current = { id: ornamentDrag.current.id, x, y };
+      }
 
       const physics = physicsRef.current;
       const snow = snowRef.current;
       const particles = particlesRef.current;
+      if (sweepRef.current !== null && snow && !runtime.paused && !runtime.hidden) {
+        if ((e.buttons & 1) === 0) sweepRef.current = null;
+        else if (Math.abs(x - sweepRef.current) >= 3 && Math.abs(y - snow.getSurfaceY(x, viewport.height)) < 30) {
+          const moved = snow.sweepSnow(sweepRef.current, x);
+          sweepRef.current = x;
+          if (moved > 0) particles?.emit('snow-puff', x, y - 2, 1, ['#F3F7FB']);
+        } else if (Math.abs(y - snow.getSurfaceY(x, viewport.height)) >= 30) {
+          sweepRef.current = x;
+        }
+      }
       if (physics && snow && particles && physics.getDraggedBall()) {
         physics.moveDrag(x, y, snow, particles);
       }
@@ -427,12 +493,13 @@ export const App: React.FC = () => {
 
       syncClickThrough(x, y);
     },
-    [syncClickThrough, viewport.width]
+    [runtime.hidden, runtime.paused, syncClickThrough, viewport.height, viewport.width]
   );
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
+      if ((e.target as HTMLElement).closest('.interactive-ui')) return;
       const x = e.clientX;
       const y = e.clientY;
       pointerRef.current = { x, y };
@@ -449,12 +516,19 @@ export const App: React.FC = () => {
       const gift = living.hitTestGift(x, y);
       const opened = gift && living.openGift(gift.id, stateRef.current.giftRewards, particles);
       if (opened) {
+        const ornament = unlockOrnament(stateRef.current.ornaments);
+        if (gift) gift.ornament = ornament;
         soundRef.current?.playChime(740);
-        showToast(opened.reward ? GIFT_REWARDS[opened.reward].label + ' koleksiyona eklendi · +15 kar' : 'Hediye açıldı · +15 kar');
+        const rewards = [opened.reward ? GIFT_REWARDS[opened.reward].label : '',
+          ornament === undefined ? '' : ORNAMENT_LABELS[ornament % ORNAMENT_LABELS.length]].filter(Boolean);
+        showToast(rewards.length ? rewards.join(' ve ') + ' koleksiyona eklendi · +15 kar' : 'Hediye açıldı · +15 kar');
         setState((prev) => {
           const reward = opened.reward;
+          const unlocked = unlockOrnament(prev.ornaments);
           const next = {
             ...prev,
+            ornaments: unlocked === undefined ? prev.ornaments :
+              { ...prev.ornaments, unlocked: [...prev.ornaments.unlocked, unlocked] },
             giftRewards: reward && !prev.giftRewards.includes(reward) ? [...prev.giftRewards, reward] : prev.giftRewards,
             snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + 15)
           };
@@ -463,6 +537,8 @@ export const App: React.FC = () => {
         });
         return;
       }
+
+      if (ornamentRef.current !== null && installOrnament(ornamentRef.current, x, y)) return;
 
       // 2. Check loose snowball
       const ball = physics.hitTestBall(x, y);
@@ -502,13 +578,18 @@ export const App: React.FC = () => {
 
       const roof = sceneRef.current?.hitRoof(x, y);
       if (roof) {
-        if (sceneRef.current?.roofSnow.release(roof)) soundRef.current?.playSnowPop();
+        if (sceneRef.current?.roofSnow.release(roof)) soundRef.current?.playSnowFall();
         return;
       }
 
       // 5. Scoop a fresh snowball directly from the snowbank!
       const surfaceY = snow.getSurfaceY(x, viewport.height);
       if (y >= surfaceY - 16) {
+        if (e.shiftKey && stateRef.current.settings.sweepSnowEnabled && !runtime.paused && !runtime.hidden) {
+          sweepRef.current = x;
+          if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
+          return;
+        }
         setSelectedSnowmanId(null);
         if (physics.getBalls().length >= 14) return;
         const mass = ballSnowMass(17);
@@ -532,10 +613,18 @@ export const App: React.FC = () => {
         setSelectedSnowmanId(null);
       }
     },
-    [scheduleSave, showToast, viewport.height, viewport.width]
+    [installOrnament, runtime.hidden, runtime.paused, scheduleSave, showToast, viewport.height, viewport.width]
   );
 
-  const handlePointerUp = useCallback(() => {
+  const handlePointerUp = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const decoration = ornamentDrag.current;
+    ornamentDrag.current = null;
+    if (decoration) {
+      if (event.type === 'pointerup') installOrnament(decoration.id, event.clientX, event.clientY);
+      syncClickThrough(event.clientX, event.clientY);
+      return;
+    }
+    sweepRef.current = null;
     const physics = physicsRef.current;
     const snowmenSys = snowmenSysRef.current;
     const particles = particlesRef.current;
@@ -543,7 +632,9 @@ export const App: React.FC = () => {
     const tree = treeGesture.current;
     treeGesture.current = null;
     if (tree && particles) {
+      const before = tree.tree.snow;
       sceneRef.current?.treeSnow.shake(tree.tree, 0.34 + tree.distance / 82, particles);
+      if (tree.tree.snow < before) soundRef.current?.playSnowFall(true);
       return;
     }
 
@@ -551,6 +642,19 @@ export const App: React.FC = () => {
       const d = dragSnowmanRef.current;
       dragSnowmanRef.current = null;
       if (!d.moved) {
+        const current = stateRef.current;
+        const snow = snowRef.current;
+        const snowman = current.snowmen.find((item) => item.id === d.id);
+        if (current.settings.pointerSnowEnabled && snow && snowman && snowmenSys && !runtime.paused && !runtime.hidden) {
+          const bounds = snowmenSys.getBounds(snowman, viewport.width, viewport.height, snow);
+          const mass = snowmenSys.releaseHatSnow(snowman, d.startX, d.startY, bounds);
+          if (mass > 0) {
+            snow.receiveSnow(bounds.centerX + bounds.headRadius, 18, mass);
+            particles?.emit('snow-puff', bounds.centerX, d.startY, 8, ['#FFFDF9', '#E5EDF5']);
+            soundRef.current?.playSnowFall();
+            return;
+          }
+        }
         setSelectedSnowmanId((prev) => (prev === d.id ? null : d.id));
         snowmenSys?.triggerClick(d.id);
         soundRef.current?.playChime(580);
@@ -626,7 +730,7 @@ export const App: React.FC = () => {
         }
       }
     }
-  }, [scheduleSave, showToast, viewport.height, viewport.width]);
+  }, [installOrnament, runtime.hidden, runtime.paused, scheduleSave, showToast, syncClickThrough, viewport.height, viewport.width]);
 
   const handleUpdateSnowman = useCallback(
     (
@@ -715,6 +819,21 @@ export const App: React.FC = () => {
       onPointerCancel={handlePointerUp}
     >
       <canvas ref={canvasRef} className="snowscape-canvas" />
+
+      <button className="glass-panel interactive-ui dock-btn ornament-toggle" type="button"
+        aria-expanded={collectionOpen} onClick={() => {
+          setCollectionOpen(!collectionOpen);
+          if (collectionOpen) setSelectedOrnament(null);
+        }}>
+        Ağaç süsleri
+      </button>
+      {collectionOpen && <OrnamentCollection collection={state.ornaments} selected={ornamentRef.current}
+        onSelect={setSelectedOrnament}
+        onDrag={(item) => {
+          ornamentDrag.current = item;
+          if (item) syncClickThrough(item.x, item.y);
+        }}
+        onClose={() => { setCollectionOpen(false); setSelectedOrnament(null); }} />}
 
       {toast && (
         <div

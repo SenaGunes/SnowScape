@@ -1,5 +1,17 @@
 # Değişiklik Günlüğü
 
+## [1.7.0]
+
+- Noel Baba’nın kıyafeti, sakalı, çuvalı, ahşap kızak ve geyik koşusu yeniden çizildi. Kızak uçuş sırasında meydanın önüne en fazla iki hediye bırakır.
+- Yaklaşık yüzde 30 daha büyük, parıltılı hediye kutularından altı tür süs çıkar. 12 süs tıklayarak veya sürükleyerek ağaca yerleştirilebilir. Koleksiyon ve dal yerleşimleri kaydedilir. Son süs takıldığında kutlama parçacıkları çıkar ve ağacın ışıkları yanar.
+- Mevcut kardan adam hediye ödülleri ve kar rezervi sürer. Fare taneleri savurabilir, Shift ile süpürme karı taşıyabilir ve şapkadan düşen kar simülasyona katılır. Fare seçenekleri varsayılan olarak kapalıdır.
+- Prosedürel ortam ve etkileşim sesleri eklendi. Duraklatma ve gizleme ses bağlamını askıya alır.
+- İstasyon meydan çamından ayrıldı. Kafe ahşap detayları, ön kar örtüsü ve kardan adam panelinin küçük ekran sınırları iyileştirildi.
+
+## [1.6.1]
+
+- Meydan çamı büyütüldü. Oval meydan, vitrinler, kafe tentesi, veranda ve kesintisiz patikalar eklendi. Ev ayrıntıları çeşitlendirildi ve baca dumanı yumuşatıldı.
+
 ## [1.6.0] — 2026-11-29
 
 ### Living Winter Village

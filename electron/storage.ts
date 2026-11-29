@@ -1,5 +1,6 @@
 import { WEATHER_MODES } from '../shared/weather';
 import { sanitizeGiftRewards } from '../shared/giftRewards';
+import { sanitizeOrnaments } from '../shared/ornaments';
 import { MAX_SNOW_RESERVE } from '../shared/types';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,6 +37,8 @@ function sanitizeSettings(raw: Partial<SnowScapeSettings> | undefined): SnowScap
     livingWorldEnabled:
       typeof s.livingWorldEnabled === 'boolean' ? s.livingWorldEnabled : DEFAULT_SETTINGS.livingWorldEnabled,
     soundEnabled: typeof s.soundEnabled === 'boolean' ? s.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
+    pointerSnowEnabled: s.pointerSnowEnabled === true,
+    sweepSnowEnabled: s.sweepSnowEnabled === true,
     soundVolume: typeof s.soundVolume === 'number' ? clamp(s.soundVolume, 0, 1) : DEFAULT_SETTINGS.soundVolume,
     backgroundOpacity:
       typeof s.backgroundOpacity === 'number' ? clamp(s.backgroundOpacity, 0, 1) : DEFAULT_SETTINGS.backgroundOpacity,
@@ -103,6 +106,7 @@ export function loadPersistedState(): SnowScapeState {
       settings,
       snowmen: sanitizeSnowmen(parsed.snowmen),
       giftRewards: sanitizeGiftRewards(parsed.giftRewards),
+      ornaments: sanitizeOrnaments(parsed.ornaments),
       snowReserve: typeof parsed.snowReserve === 'number' ? clamp(parsed.snowReserve, 0, MAX_SNOW_RESERVE) : DEFAULT_STATE.snowReserve
     };
   } catch {
@@ -121,6 +125,7 @@ export function savePersistedState(state: SnowScapeState): boolean {
       settings: sanitizeSettings(state.settings),
       snowmen: sanitizeSnowmen(state.snowmen),
       giftRewards: sanitizeGiftRewards(state.giftRewards),
+      ornaments: sanitizeOrnaments(state.ornaments),
       snowReserve: clamp(Number(state.snowReserve) || 0, 0, MAX_SNOW_RESERVE)
     };
     fs.writeFileSync(tmpPath, JSON.stringify(sanitized, null, 2), 'utf-8');

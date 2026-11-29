@@ -3,6 +3,7 @@ import type { SnowEngine } from './SnowEngine';
 import { TreeSnow, landscapeBand, type WinterTree } from './TreeSnow';
 import type { ThemePalette } from '../themes/themes';
 import { groundShadow, railY } from './winterArt';
+import { drawOrnament } from './ornamentArt';
 
 type Building = 'cabin' | 'chalet' | 'house' | 'station';
 
@@ -57,9 +58,22 @@ export class SceneRenderer {
   private enabled = false;
   private houses: VillageHouse[] = [];
   private elapsed = 0;
+  private installedOrnaments = 0;
   private breeze = 0;
   /** Reserved attachment points for the Stage 3 tree ornaments. */
   public plazaOrnamentSlots: { x: number; y: number; branch: number }[] = [];
+
+  public hitOrnamentSlot(x: number, y: number, placed: readonly (number | null)[]): number {
+    if (!this.enabled) return -1;
+    let closest = 13 ** 2;
+    let slot = -1;
+    this.plazaOrnamentSlots.forEach((point, index) => {
+      if (placed[index] != null) return;
+      const distance = (point.x - x) ** 2 + (point.y - y) ** 2;
+      if (distance < closest) { closest = distance; slot = index; }
+    });
+    return slot;
+  }
   public readonly treeSnow = new TreeSnow();
 
   public getVillageSnapshot() {
@@ -69,7 +83,7 @@ export class SceneRenderer {
       windows: windows.length,
       litWindows: windows.filter((window) => window.lit).length,
       ornamentSlots: this.plazaOrnamentSlots.length,
-      ornamentsInstalled: 0,
+      ornamentsInstalled: this.installedOrnaments,
       lamps: this.lamps.length,
       chimneys: this.chimneys.length
     };
@@ -373,7 +387,7 @@ export class SceneRenderer {
     ctx.fillStyle = '#C8A892';
     ctx.beginPath(); ctx.roundRect(-70, -29, 62, 29, 3); ctx.fill();
     ctx.fillStyle = '#B39480';
-    for (const board of [-26, -21, -16, -11, -6]) ctx.fillRect(-69, board, 60, .65);
+    for (const board of [-26, -21, -16, -11, -6]) ctx.fillRect(-69, board, 60, .85);
     ctx.fillStyle = '#9A8580';
     ctx.beginPath();
     ctx.moveTo(-76, -27); ctx.lineTo(-42, -49); ctx.lineTo(-3, -27); ctx.closePath(); ctx.fill();
@@ -385,7 +399,7 @@ export class SceneRenderer {
     ctx.fillStyle = '#E8BE83'; ctx.fillRect(-41, -15, 5, 6);
     for (const wx of [-56, -22]) {
       const glow = ctx.createRadialGradient(wx, -13, 2, wx, -13, 18);
-      glow.addColorStop(0, 'rgba(255,207,121,.58)'); glow.addColorStop(1, 'rgba(255,207,121,0)');
+      glow.addColorStop(0, 'rgba(255,207,121,.69)'); glow.addColorStop(1, 'rgba(255,207,121,0)');
       ctx.fillStyle = glow; ctx.fillRect(wx - 18, -31, 36, 36);
       ctx.fillStyle = '#9A7E70'; ctx.fillRect(wx - 10, -19, 20, 14);
       ctx.fillStyle = '#FFD692'; ctx.fillRect(wx - 9, -18, 18, 12);
@@ -407,6 +421,9 @@ export class SceneRenderer {
     }
     ctx.stroke();
     ctx.fillStyle = '#A38773'; ctx.fillRect(-73, -2, 68, 4);
+    ctx.fillStyle = '#C7AB92'; ctx.fillRect(-72, -2, 66, 1.2);
+    ctx.fillStyle = '#927767';
+    for (const seam of [-65, -54, -39, -24, -12]) ctx.fillRect(seam, -1, .75, 2.6);
     ctx.fillStyle = '#BBA18C'; ctx.fillRect(-51, 2, 25, 2); ctx.fillRect(-53, 4, 29, 1.8);
     ctx.fillStyle = theme.snowFill; ctx.fillRect(-72, -3, 15, 1.5); ctx.fillRect(-22, -3, 16, 1.5);
     ctx.restore();
@@ -431,7 +448,8 @@ export class SceneRenderer {
       this.lamps.push({ x: x + lx * scale, y: y + (ly - 18 * .88) * scale });
     }
     ctx.restore();
-    this.plazaOrnamentSlots = [[-5, -55, 0], [-13, -41, 1], [11, -35, 1], [-22, -24, 2], [20, -20, 2]]
+    this.plazaOrnamentSlots = [[0,-75,0], [-6,-62,0], [6,-58,0], [1,-49,1], [-12,-46,1], [13,-42,1],
+      [-6,-35,2], [6,-34,2], [-21,-25,2], [-9,-22,2], [8,-21,2], [21,-26,2]]
       .map(([dx, dy, branch]) => ({
         x: x + (12 + dx * 1.4 * 1.07) * scale, y: y + dy * 1.4 * scale, branch
       }));
@@ -481,7 +499,8 @@ export class SceneRenderer {
     ctx.moveTo(x(.515), y(.35));
     ctx.bezierCurveTo(x(.60), y(.31), x(.69), y(.30), x(.764), y(.372));
     ctx.moveTo(x(.515), y(.35));
-    ctx.bezierCurveTo(x(.564), y(.43), x(.57), y(.49), x(.548) + 27, railY(x(.548), width, height) + 3);
+    const station = this.stationX(width);
+    ctx.bezierCurveTo(x(.564), y(.43), station - 4, y(.49), station + 23, railY(station, width, height) + 3);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(251,252,253,.56)';
     ctx.lineWidth *= .48;
@@ -606,7 +625,8 @@ export class SceneRenderer {
     }
 
     const houseScale = Math.min(1.1, Math.max(.48, Math.min(h / 720, w / 980)));
-    this.drawHouse(far, 'station', w * .548, railY(w * .548, w, h) - 7, houseScale * .96, theme, 'station');
+    const stationX = this.stationX(w);
+    this.drawHouse(far, 'station', stationX, railY(stationX, w, h) - 7, houseScale * .96, theme, 'station');
     far.lineCap = 'round';
     for (const [offset, color, thickness] of [[3, '#B9CBD4', 7], [5, '#A7B6BD', 1], [0, '#98AAB5', 1]] as const) {
       far.strokeStyle = color;
@@ -702,6 +722,10 @@ export class SceneRenderer {
     return Math.sqrt(opacity);
   }
 
+  private stationX(width: number): number {
+    return width * .515 + Math.min(width * .19, Math.max(width * .075, 95));
+  }
+
   private drawTrees(ctx: CanvasRenderingContext2D, theme: ThemePalette, layer: WinterTree['layer']): void {
     ctx.save();
     ctx.globalAlpha *= layer === 'back' ? .72 : layer === 'middle' ? .88 : 1;
@@ -711,11 +735,28 @@ export class SceneRenderer {
     ctx.restore();
   }
 
-  public drawForeground(ctx: CanvasRenderingContext2D, opacity: number, theme: ThemePalette, snow: SnowEngine): void {
+  public drawForeground(ctx: CanvasRenderingContext2D, opacity: number, theme: ThemePalette, snow: SnowEngine,
+    placed: readonly (number | null)[] = [], showSlots = false): void {
     if (!this.enabled) return;
     ctx.save();
     ctx.globalAlpha = this.sceneryAlpha(opacity);
     ctx.drawImage(this.foreground, 0, this.layerTop);
+    this.installedOrnaments = 0;
+    const complete = placed.length > 0 && placed.every((id) => id !== null);
+    this.plazaOrnamentSlots.forEach((point, index) => {
+      const id = placed[index];
+      if (id != null) {
+        this.installedOrnaments++;
+        if (complete) {
+          ctx.fillStyle = 'rgba(255,213,123,.36)';
+          ctx.beginPath(); ctx.arc(point.x, point.y, 5.4 + Math.sin(this.elapsed * 2 + index) * 1.4, 0, Math.PI * 2); ctx.fill();
+        }
+        drawOrnament(ctx, id, point.x, point.y, .85);
+      } else if (showSlots) {
+        ctx.strokeStyle = '#FFF1CE'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(point.x, point.y, 3.6, 0, Math.PI * 2); ctx.stroke();
+      }
+    });
     this.drawVillageWindows(ctx);
     for (const roof of this.roofSnow.roofs) {
       if (roof.mass < 2) continue;

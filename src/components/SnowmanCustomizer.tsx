@@ -87,8 +87,8 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
   onDelete,
   onClose
 }) => {
-  const panelW = 308;
-  const panelH = Math.min(490, screenHeight - 32);
+  const panelW = Math.min(308, screenWidth - 28);
+  const panelH = Math.min(490, screenHeight - 36);
   const left = Math.max(14, Math.min(screenWidth - panelW - 14, anchorX + 58 > screenWidth - panelW ? anchorX - panelW - 58 : anchorX + 58));
   const top = Math.max(14, Math.min(screenHeight - panelH - 18, anchorY - panelH * 0.65));
 
@@ -113,6 +113,7 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
     <div
       className="interactive-ui glass-panel customizer-popover"
       style={{
+        width: panelW,
         left,
         top,
         maxHeight: panelH,

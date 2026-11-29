@@ -1,5 +1,25 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.7.0 — Noel Baba, ağaç süsleri ve isteğe bağlı etkileşim
+
+Windows 10 x64 (19045), Electron 33.4.11, 1853 × 1080 çalışma alanı ve ölçek 1 kullanıldı. Aşama 2.1 sürümü yerel Git'te `v1.6.1` etiketiyle sabitlendi.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Tip denetimi ve motor | Geçti. Önceki 19 motor testi ve iki yeni test geçti. Yeni testler süs kilidi, çift yerleştirme, kayıt doğrulama, yerel tane savrulması ve sınırda kar kütlesi korunumunu kapsar. |
+| Kızak ve hediyeler | Canlı Electron sahnesinde kızak yaklaşık 42,5 piksel yükselip alçaldı ve ekranı terk etti. Meydan önüne bırakılan hediyeler düştü, sekti ve açıldı. Tekrarlanan açma tıklaması ilk hediyeyi iki kez ödüllendirmedi. |
+| Süs yerleştirme ve kayıt | İlk süs dala tıklayarak, ikincisi karttan dala sürükleyerek takıldı. Her iki dal yerleşimi yeniden açılışta yüklendi. 11 süslü test kaydında son süs takılınca 12 süs çizildi ve 24 kutlama parıltısı oluştu. |
+| Fare ve kar | Shift ile süpürme 10 kar kütlesi birimini taşıdı. Toplam fark kayan nokta yuvarlaması düzeyindeydi. Kontrollü şapka örneğindeki 11,25 birim mevcut zemin simülasyonuna geçti. |
+| Çatı, dal ve küreme | Dal ve çatı karı zemine aktarıldı. İki araç yoğun bölgeleri sırayla işledi, karı yığına çevirdi ve farklı kenarlardan çıktı. Motor testleri engel algılama ve kurtarma rotalarını da kapsadı. |
+| Çözünürlük | Sahne 1366 × 768, 1600 × 900 ve 2560 × 1440 Electron görünüm boyutlarında yeniden ölçeklendi. Kişiselleştirme paneli 640 × 360, 1366 × 768 ve 2560 × 1440 boyutlarında ekranın içinde ve kaydırılabilir kaldı. |
+| Windows girişi | Yerel Windows işaretçi sorgusunda üst boşluk alttaki Chrome penceresini, kontrol düğmesi SnowScape'i, görev çubuğu Explorer'ı hedefledi. Masaüstü dosyaları bu koşuda açılmadı. |
+| Ses | Yeni profilde ses bağlamı oluşturulmadı. Ayardan açılınca başladı, duraklatılınca askıya alındı, devam edince yeniden çalıştı ve ses kapatılınca durdu. |
+| Setup ve Portable | x64 Setup ile mevcut 1.4.0 kurulumu yerinde 1.7.0’a yükseltildi. Kurulum kodu 0, kayıt dosyası özeti kurulum öncesiyle aynıydı. Kurulu EXE ve Portable ayrı geçici profillerde açılış, kayıtlı kardan adamı geri yükleme, duraklatma, gizleme, çıkış ve yeniden açılış testlerini geçti. Testten önce çalışan dört eski Portable süreci ölçümden hariç tutuldu. Test sonrasında yeni SnowScape süreci kalmadı. |
+
+Kurulu uygulamada beş saniyelik örnekte dört süreç toplam **358,3 MiB** çalışma kümesi kullandı. Toplam sistem CPU kapasitesine göre kullanım **%7,9** oldu. En yoğun GPU motoru **%38,0** ortalama ve **%39,4** tepe kullanım gösterdi. 60 FPS modunda kurulu uygulama **59,2 FPS** (p95 16,9 ms) ve Portable kısa açılış örneği **52,1 FPS** (p95 17,0 ms) ölçtü. Canlı sahne takip örnekleri **57,1–60,3 FPS** aralığındaydı. Kurulu uygulama ve Portable 30 FPS modunda 30,0 FPS verdi. Duraklatıldığında ikisi de sıfır kare çizdi.
+
+Her iki EXE 7-Zip bütünlük denetimini sıfır koduyla tamamladı ve kendiliğinden açılan arşiv yapısı için birer uyarı bildirdi. Windows 11, fiziksel çoklu monitör ve uzun süreli bellek dayanıklılığı bu oturumda sınanmadı. Her ses efekti ayrı bir dinleme oturumunda değerlendirilmedi.
+
 ## 1. Test Ortamı
 - **İşletim Sistemi**: Windows (10.0.19045 / x64)
 - **Node.js**: v26.13.1

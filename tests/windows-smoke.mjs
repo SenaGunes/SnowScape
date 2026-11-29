@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
 const profile = await mkdtemp(join(tmpdir(), 'snowscape-qa-'));
 const executable = process.argv[2] ? resolve(process.argv[2]) : resolve('node_modules/electron/dist/electron.exe');
@@ -15,7 +16,9 @@ const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const allAnimals = env.SNOWSCAPE_QA_ALL_ANIMALS === '1';
 const sceneCheck = env.SNOWSCAPE_QA_LIVING === '1';
-if (sceneCheck) {
+const celebrationCheck = sceneCheck || env.SNOWSCAPE_QA_CELEBRATION === '1';
+const panelCheck = celebrationCheck || env.SNOWSCAPE_QA_PANEL === '1';
+if (celebrationCheck) {
   assert.equal(process.argv[2], undefined, 'The scene checks need the Vite renderer and the local Electron executable');
   env.VITE_DEV_SERVER_URL = 'http://127.0.0.1:5173';
 }
@@ -36,7 +39,7 @@ async function launch() {
   throw new Error('SnowScape debug target did not appear');
 }
 
-async function connect(url) {
+async function connect(url, renderer = true) {
   const ws = new WebSocket(url);
   await once(ws, 'open');
   let id = 0;
@@ -66,7 +69,7 @@ async function connect(url) {
       ws.send(JSON.stringify({ id: requestId, method, params }));
     });
   }
-  await send('Runtime.enable');
+  if (renderer) await send('Runtime.enable');
   return {
     errors,
     send,
@@ -111,6 +114,91 @@ async function measure(client) {
         p95IntervalMs: +(intervals[Math.floor(intervals.length * 0.95)] || 0).toFixed(1) });
     }, 2200);
   })`);
+}
+
+async function measureResources() {
+  const endpointInfo = await fetch('http://127.0.0.1:' + port + '/json/version').then((result) => result.json());
+  const browser = await connect(endpointInfo.webSocketDebuggerUrl, false);
+  const { processInfo } = await browser.send('SystemInfo.getProcessInfo');
+  browser.close();
+  const pids = processInfo.map(({ id }) => Number(id)).filter(Number.isSafeInteger);
+  assert.ok(pids.length >= 3);
+  const run = promisify(execFile);
+  const sampleCpu = run('powershell.exe', ['-NoProfile', '-Command',
+    '$ids=@(' + pids.join(',') + '); $a=(Get-Process -Id $ids | Measure-Object CPU -Sum).Sum; Start-Sleep -Seconds 5; ' +
+    '$p=Get-Process -Id $ids; $b=($p | Measure-Object CPU -Sum).Sum; ' +
+    '@{cpu=[math]::Round(($b-$a)*20/[Environment]::ProcessorCount,1); memoryMiB=[math]::Round(($p|Measure-Object WorkingSet64 -Sum).Sum/1MB,1); processes=$p.Count} | ConvertTo-Json -Compress']);
+  const sampleGpu = run('typeperf.exe', ['\\GPU Engine(*)\\Utilization Percentage', '-sc', '5', '-si', '1'], { maxBuffer: 8 * 1024 * 1024 });
+  const [cpu, gpu] = await Promise.allSettled([sampleCpu, sampleGpu]);
+  if (cpu.status === 'rejected') throw cpu.reason;
+  const result = JSON.parse(cpu.value.stdout);
+  if (gpu.status === 'fulfilled') {
+    const lines = gpu.value.stdout.split(/\r?\n/).filter((line) => line.startsWith('"'));
+    const columns = lines[0]?.split('","') ?? [];
+    const rows = lines.slice(1).map((line) => line.split('","').map((value) => Number(value.replaceAll('"', ''))));
+    const engines = columns.map((name, index) => ({ name, values: rows.map((row) => row[index]).filter(Number.isFinite) }))
+      .filter(({ name, values }) => values.length && pids.includes(Number(/pid_(\d+)_/i.exec(name)?.[1])));
+    if (engines.length) {
+      result.gpuMean = +Math.max(...engines.map(({ values }) => values.reduce((a, b) => a + b, 0) / values.length)).toFixed(1);
+      result.gpuPeak = +Math.max(...engines.flatMap(({ values }) => values)).toFixed(1);
+    }
+  }
+  console.log('Windows resource sample:', JSON.stringify(result));
+}
+
+async function checkNativePointer(client, metrics) {
+  assert.equal(metrics.scaleFactor, 1);
+  const dock = await client.evaluate("document.querySelector('[title=\"SnowScape Ayarları\"]').getBoundingClientRect().toJSON()");
+  await client.evaluate('window.snowscape.setAlwaysOnTop(true)');
+  const command = `
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class SnowPointerProbe {
+  [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point p);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect r);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+}
+'@
+function PointerTarget([int]$x,[int]$y) {
+  $null = [SnowPointerProbe]::SetCursorPos($x,$y)
+  Start-Sleep -Milliseconds 350
+  $point = New-Object 'SnowPointerProbe+Point'
+  $null = [SnowPointerProbe]::GetCursorPos([ref]$point)
+  [uint32]$process = 0
+  $null = [SnowPointerProbe]::GetWindowThreadProcessId([SnowPointerProbe]::WindowFromPoint($point),[ref]$process)
+  Get-Process -Id $process | Select-Object -ExpandProperty ProcessName
+}
+$old = New-Object 'SnowPointerProbe+Point'
+$null = [SnowPointerProbe]::GetCursorPos([ref]$old)
+try {
+  $sky = PointerTarget SKY_X SKY_Y
+  $dock = PointerTarget DOCK_X DOCK_Y
+  $tray = [SnowPointerProbe]::FindWindow('Shell_TrayWnd',$null)
+  $rect = New-Object 'SnowPointerProbe+Rect'
+  $null = [SnowPointerProbe]::GetWindowRect($tray,[ref]$rect)
+  $taskbar = PointerTarget ([int](($rect.L+$rect.R)/2)) ([int](($rect.T+$rect.B)/2))
+  @{sky=$sky;dock=$dock;taskbar=$taskbar} | ConvertTo-Json -Compress
+} finally { $null = [SnowPointerProbe]::SetCursorPos($old.X,$old.Y) }
+`.replace('SKY_X', String(Math.round(metrics.x + metrics.width * .58)))
+    .replace('SKY_Y', String(Math.round(metrics.y + metrics.height * .22)))
+    .replace('DOCK_X', String(Math.round(metrics.x + dock.x + dock.width / 2)))
+    .replace('DOCK_Y', String(Math.round(metrics.y + dock.y + dock.height / 2)));
+  try {
+    const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-Command', command]);
+    const hits = JSON.parse(stdout);
+    assert.ok(hits.sky && hits.sky.toLowerCase() !== 'snowscape', JSON.stringify(hits));
+    assert.equal(hits.dock?.toLowerCase(), 'snowscape', JSON.stringify(hits));
+    assert.equal(hits.taskbar?.toLowerCase(), 'explorer', JSON.stringify(hits));
+    console.log('Native Windows targets:', JSON.stringify(hits));
+  } finally {
+    await client.evaluate('window.snowscape.setAlwaysOnTop(false)');
+  }
 }
 
 async function checkWallpaper(client) {
@@ -243,6 +331,7 @@ async function checkScene(client) {
     const drawScene = SceneRenderer.prototype.draw;
     SceneRenderer.prototype.draw = function (...args) {
       const result = drawScene.apply(this, args);
+      window.qaOrnamentSlots = this.plazaOrnamentSlots;
       const snapshot = this.getVillageSnapshot();
       const signature = JSON.stringify(snapshot);
       if (!trace.village.some((item) => JSON.stringify(item) === signature)) trace.village.push(snapshot);
@@ -250,6 +339,8 @@ async function checkScene(client) {
     };
     const updateLiving = LivingWorld.prototype.update;
     LivingWorld.prototype.update = function (...args) {
+      window.qaSnow = args[5];
+      window.qaSound = args[10];
       const before = this.sleigh;
       const result = updateLiving.apply(this, args);
       if (before && !this.sleigh) trace.sleighExit = true;
@@ -333,7 +424,7 @@ async function checkScene(client) {
   let trace;
   let sceneCaptured = false;
   const animalCount = allAnimals ? 3 : 2;
-  for (let i = 0; i < (allAnimals ? 240 : 84); i++) {
+  for (let i = 0; i < (allAnimals ? 240 : 132); i++) {
     await delay(500);
     trace = await client.evaluate('window.sceneTrace');
     const keys = trace.transitions.map(({ key }) => key);
@@ -360,11 +451,11 @@ async function checkScene(client) {
   assert.ok(trace.upperAlpha < 16);
   assert.ok(trace.train && trace.sleigh && trace.gift && trace.animals.length >= animalCount);
   assert.ok(trace.bird && trace.village.some(({ houses, ornamentSlots, ornamentsInstalled }) =>
-    houses === 8 && ornamentSlots === 5 && ornamentsInstalled === 0));
+    houses === 8 && ornamentSlots === 12 && ornamentsInstalled === 0));
   assert.ok(new Set(trace.village.map(({ litWindows }) => litWindows)).size > 1);
   const secondExit = trace.transitions.findIndex(({ key }) => key === '1:exit');
   assert.ok(secondExit >= 0 && trace.transitions[secondExit + 1]?.key === 'idle' &&
-    trace.transitions[secondExit + 1].lastX < 0);
+    trace.transitions[secondExit + 1].lastX < 0, JSON.stringify(trace.transitions));
   assert.ok(trace.sleighExit && trace.heightRange[1] - trace.heightRange[0] > 10);
   assert.deepEqual(trace.giftPhases.slice(0, 3), ['fall', 'bounce', 'landed']);
   const opened = await client.evaluate(`(async () => {
@@ -380,6 +471,7 @@ async function checkScene(client) {
     const after = await window.snowscape.loadState();
     return {
       inventory: after.giftRewards,
+      ornaments: after.ornaments,
       gained: after.snowReserve - before.snowReserve,
       opening: window.sceneTrace.giftPhases.includes('opening')
     };
@@ -387,6 +479,49 @@ async function checkScene(client) {
   assert.equal(opened.inventory.length, 1);
   assert.equal(opened.gained, 15);
   assert.equal(opened.opening, true);
+  assert.deepEqual(opened.ornaments.unlocked, [0]);
+  assert.ok(Math.abs(trace.landed.x / trace.transitions[0].width - .515) < .07);
+  await client.evaluate("document.querySelector('.ornament-toggle').click()");
+  await waitForRenderer(client, "Boolean(document.querySelector('.ornament-grid button'))");
+  await client.evaluate("document.querySelector('.ornament-grid button').click()");
+  const slot = await client.evaluate('window.qaOrnamentSlots[0]');
+  const pointer = { x: slot.x, y: slot.y, button: 'left', clickCount: 1 };
+  await client.send('Input.dispatchMouseEvent', { ...pointer, type: 'mousePressed' });
+  await client.send('Input.dispatchMouseEvent', { ...pointer, type: 'mouseReleased' });
+  await waitForRenderer(client, "(async()=> (await window.snowscape.loadState()).ornaments.placed[0] === 0)()");
+  await waitForRenderer(client, 'Boolean(window.sceneTrace.landed)');
+  await client.evaluate(`(() => {
+    const { x, y } = window.sceneTrace.landed;
+    document.querySelector('.snowscape-root').dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, button: 0, clientX: x, clientY: y
+    }));
+  })()`);
+  await waitForRenderer(client, 'document.querySelectorAll(".ornament-grid button").length === 2');
+  const card = await client.evaluate(`(() => {
+    const rect = document.querySelectorAll('.ornament-grid button')[1].getBoundingClientRect();
+    return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
+  })()`);
+  const secondSlot = await client.evaluate('window.qaOrnamentSlots[1]');
+  await client.evaluate(`(() => {
+    window.qaDragEvents = [];
+    for (const kind of ['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture','lostpointercapture']) {
+      document.addEventListener(kind, (event) => window.qaDragEvents.push({
+        kind, x: event.clientX, y: event.clientY, target: event.target.tagName
+      }), { capture: true });
+    }
+  })()`);
+  await client.send('Input.dispatchMouseEvent', { ...card, type: 'mouseMoved' });
+  await client.send('Input.dispatchMouseEvent', { ...card, button: 'left', buttons: 1, clickCount: 1, type: 'mousePressed' });
+  await waitForRenderer(client, "document.querySelectorAll('.ornament-grid button')[1].getAttribute('aria-pressed') === 'true'");
+  await client.send('Input.dispatchMouseEvent', { x: secondSlot.x, y: secondSlot.y, buttons: 1, type: 'mouseMoved' });
+  await client.send('Input.dispatchMouseEvent', { x: secondSlot.x, y: secondSlot.y, button: 'left', clickCount: 1, type: 'mouseReleased' });
+  try {
+    await waitForRenderer(client, "(async()=> (await window.snowscape.loadState()).ornaments.placed[1] === 1)()");
+  } catch (error) {
+    console.error('Ornament drag events:', JSON.stringify(await client.evaluate('window.qaDragEvents.slice(-12)')));
+    throw error;
+  }
+  await client.evaluate("document.querySelector('.ornament-panel header button').click()");
   const responsive = [];
   for (const [width, height] of [[1366, 768], [1600, 900], [2560, 1440]]) {
     await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -404,6 +539,7 @@ async function checkScene(client) {
     canvasWidth >= width && canvasHeight >= height));
   console.log('Electron scene:', JSON.stringify(trace));
   console.log('Live gift:', JSON.stringify(opened));
+  console.log('Live ornament placements:', JSON.stringify(await client.evaluate('(async()=> (await window.snowscape.loadState()).ornaments.placed.slice(0,2))()')));
   console.log('Responsive scene:', JSON.stringify(responsive));
 }
 
@@ -415,6 +551,52 @@ async function waitForRenderer(client, condition) {
   throw new Error('Renderer did not reach expected state: ' + condition);
 }
 
+async function checkOptionalEffects(client) {
+  const choose = (title) => client.evaluate(`[...document.querySelectorAll('.settings-categories button')]
+    .find((button) => button.textContent.trim() === ${JSON.stringify(title)}).click()`);
+  const toggle = (text) => client.evaluate(`[...document.querySelectorAll('.settings-drawer label')]
+    .find((label) => label.textContent.includes(${JSON.stringify(text)})).querySelector('input').click()`);
+  await client.evaluate('document.querySelector(\'[title="SnowScape Ayarları"]\').click()');
+  await waitForRenderer(client, "Boolean(document.querySelector('.settings-drawer'))");
+  await choose('Kar ve Fizik');
+  await toggle('Fare ile kar');
+  await toggle('Kar süpürme');
+  await choose('Ses');
+  assert.equal(await client.evaluate('window.qaSound.ctx === null'), true);
+  const audioButton = await client.evaluate(`(() => {
+    const rect = [...document.querySelectorAll('.settings-drawer label')]
+      .find((label) => label.textContent.includes('Ortam Sesleri')).getBoundingClientRect();
+    return { x: Math.round(rect.x + 12), y: Math.round(rect.y + rect.height / 2) };
+  })()`);
+  await client.send('Input.dispatchMouseEvent', { ...audioButton, type: 'mousePressed', button: 'left', clickCount: 1 });
+  await client.send('Input.dispatchMouseEvent', { ...audioButton, type: 'mouseReleased', button: 'left', clickCount: 1 });
+  await waitForRenderer(client, 'window.qaSound.ctx?.state === "running"');
+  await client.evaluate('window.snowscape.togglePause()');
+  await waitForRenderer(client, 'window.qaSound.ctx?.state === "suspended"');
+  await client.evaluate('window.snowscape.togglePause()');
+  await waitForRenderer(client, 'window.qaSound.ctx?.state === "running"');
+  await toggle('Ortam Sesleri');
+  await waitForRenderer(client, 'window.qaSound.ctx?.state === "suspended"');
+  await client.evaluate('document.querySelector(\'[title="SnowScape Ayarları"]\').click()');
+  const sweep = await client.evaluate(`(() => {
+    const root = document.querySelector('.snowscape-root');
+    const snow = window.qaSnow;
+    const x = innerWidth * .65;
+    const before = snow.getSnowMass();
+    const balls = [];
+    const tick = snow.sweepSnow;
+    snow.sweepSnow = function (...args) { const moved = tick.apply(this, args); balls.push(moved); return moved; };
+    const fire = (kind, at, buttons) => root.dispatchEvent(new PointerEvent(kind, {
+      bubbles: true, button: 0, buttons, shiftKey: true, clientX: at, clientY: snow.getSurfaceY(at) + 5
+    }));
+    fire('pointerdown', x, 1); fire('pointermove', x + 18, 1); fire('pointerup', x + 18, 0);
+    snow.sweepSnow = tick;
+    return { moved: balls[0], massDifference: snow.getSnowMass() - before };
+  })()`);
+  assert.ok(sweep.moved > 0 && Math.abs(sweep.massDifference) < 1e-8);
+  console.log('Optional audio context and ground sweep:', JSON.stringify(sweep));
+}
+
 const snowman = {
   id: 'existing-v1-snowman', xRatio: 0.42, bottomOffset: 0, scale: 1,
   radii: [28, 20], createdAt: 1640000000000,
@@ -422,7 +604,7 @@ const snowman = {
 };
 
 try {
-  if (sceneCheck) {
+  if (celebrationCheck) {
     vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--strictPort'], { env, stdio: 'inherit' });
     for (let i = 0; i < 150; i++) {
       if (vite.exitCode !== null) throw new Error('Vite stopped before the scene check');
@@ -450,12 +632,15 @@ try {
   }
   assert.ok(measured60.frames >= 25,
     'Active scene should draw continuously: ' + JSON.stringify({ measured60, errors: client.errors }));
+  if (env.SNOWSCAPE_QA_RESOURCES === '1') await measureResources();
+  if (env.SNOWSCAPE_QA_NATIVE === '1') await checkNativePointer(client, metrics);
 
   if (sceneCheck) {
     await checkWallpaper(client);
     await checkTree(client);
     await checkRoof(client);
     await checkScene(client);
+    await checkOptionalEffects(client);
     console.log('Scene follow-up performance:', JSON.stringify(await measure(client)));
     assert.deepEqual(client.errors, []);
   }
@@ -493,8 +678,10 @@ try {
   assert.equal((await client.evaluate('window.snowscape.toggleHide()')).hidden, false);
   const active = await client.evaluate('window.snowscape.loadState()');
   const giftRewards = sceneCheck ? active.giftRewards : ['lantern'];
-  assert.equal(giftRewards.length, 1);
+  assert.equal(giftRewards.length, sceneCheck ? 2 : 1);
   const updated = { ...active, snowmen: [snowman], snowReserve: 43, giftRewards };
+  const savedOrnaments = { unlocked: updated.ornaments.unlocked,
+    placed: Array.from({ length: 12 }, (_, i) => updated.ornaments.placed[i] ?? null) };
   await client.evaluate(`(async () => {
     await window.snowscape.saveState(${JSON.stringify(updated)});
     setTimeout(() => window.snowscape.quitApp(), 25);
@@ -514,6 +701,7 @@ try {
   assert.deepEqual(persisted.snowmen, [snowman]);
   assert.equal(persisted.version, 1);
   assert.deepEqual(persisted.giftRewards, giftRewards);
+  assert.deepEqual(persisted.ornaments, savedOrnaments);
 
   client = await launch();
   await waitForRenderer(client, "Boolean(document.querySelector('.snow-reserve-badge')?.textContent.includes('43'))");
@@ -523,6 +711,7 @@ try {
   assert.equal(restored.settings.weatherMode, 'windy');
   assert.deepEqual(restored.snowmen, [snowman]);
   assert.deepEqual(restored.giftRewards, giftRewards);
+  assert.deepEqual(restored.ornaments, savedOrnaments);
   assert.ok(await client.evaluate("document.querySelector('.snow-reserve-badge').textContent.includes('43')"));
 
   const previews = await client.evaluate(`(async () => {
@@ -537,7 +726,61 @@ try {
     return { count: canvases.length, drawn: canvases.every(c =>
       c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((value, index) => index % 4 === 3 && value > 0)) };
   })()`);
-  assert.deepEqual(previews, { count: 21, drawn: true });
+  assert.deepEqual(previews, { count: sceneCheck ? 22 : 21, drawn: true });
+  if (sceneCheck) {
+    const hat = await client.evaluate(`(async () => {
+      const { SnowmanSystem } = await import('/src/engine/SnowmanRenderer.ts');
+      const { SnowEngine } = await import('/src/engine/SnowEngine.ts');
+      const originalBounds = SnowmanSystem.prototype.getBounds;
+      const originalReceive = SnowEngine.prototype.receiveSnow;
+      let target, added = 0;
+      SnowEngine.prototype.receiveSnow = function (...args) { added += args[2]; return originalReceive.apply(this, args); };
+      SnowmanSystem.prototype.getBounds = function (snowman, ...args) {
+        const bounds = originalBounds.call(this, snowman, ...args);
+        if (!target) {
+          target = bounds;
+          this.getAnim(snowman.id).hatSnow = .75;
+        }
+        return bounds;
+      };
+      try {
+        const root = document.querySelector('.snowscape-root');
+        root.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 }));
+        if (!target) throw new Error('Snowman hit testing did not return bounds');
+        for (const kind of ['pointerdown','pointerup']) {
+          root.dispatchEvent(new PointerEvent(kind, {
+            bubbles: true, button: 0, clientX: target.centerX, clientY: target.headCenterY - target.headRadius * 1.4
+          }));
+        }
+        return { added };
+      } finally {
+        SnowmanSystem.prototype.getBounds = originalBounds;
+        SnowEngine.prototype.receiveSnow = originalReceive;
+      }
+    })()`);
+    assert.ok(hat.added > 0, JSON.stringify(hat));
+    console.log('Live snowman hat transfer:', JSON.stringify(hat));
+  }
+  if (panelCheck) {
+    for (const [width, height] of [[640, 360], [1366, 768], [2560, 1440]]) {
+      await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await client.evaluate("window.dispatchEvent(new Event('resize'))");
+      await delay(250);
+      const panel = await client.evaluate(`(() => {
+        const panel = document.querySelector('.customizer-popover');
+        const bounds = panel.getBoundingClientRect();
+        return { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom,
+          viewport: [innerWidth, innerHeight], overflow: getComputedStyle(panel).overflowY,
+          scroll: panel.scrollHeight > panel.clientHeight };
+      })()`);
+      assert.deepEqual(panel.viewport, [width, height]);
+      assert.ok(panel.left >= 0 && panel.top >= 0 && panel.right <= width && panel.bottom <= height &&
+        panel.overflow === 'auto' && (height > 360 || panel.scroll), JSON.stringify(panel));
+      console.log('Customizer fit:', JSON.stringify(panel));
+    }
+    await client.send('Emulation.clearDeviceMetricsOverride');
+    await client.evaluate("window.dispatchEvent(new Event('resize'))");
+  }
   const rewardUI = { 'frost-cap': ['hat', 'Kırağı Beresi'], 'winter-scarf': ['outfit', 'Buz Mavisi Atkı'], lantern: ['accessory', 'Kış Feneri'], 'pine-sprig': ['accessory', 'Çam Dalı'] };
   const [field, label] = rewardUI[giftRewards[0]];
   await client.evaluate(`[...document.querySelectorAll('.customizer-popover .chip-btn')].find((button) => button.textContent.trim() === ${JSON.stringify(label)}).click(); true`);
@@ -555,6 +798,41 @@ try {
   await client.evaluate("document.querySelector('.floating-dock button').click(); true");
   await waitForRenderer(client, "document.querySelector('.snow-reserve-badge').textContent.trim() === '40'");
   assert.equal((await client.evaluate('window.snowscape.loadState()')).snowReserve, 40);
+  if (celebrationCheck) {
+    await client.evaluate(`(async () => {
+      const saved = await window.snowscape.loadState();
+      const unlocked = Array.from({ length: 12 }, (_, index) => index);
+      return window.snowscape.saveState({ ...saved, ornaments: { unlocked, placed: [...unlocked.slice(0, 11), null] } });
+    })()`);
+    await client.send('Page.reload');
+    await delay(1700);
+    await waitForRenderer(client, "Boolean(document.querySelector('.ornament-toggle'))");
+    await client.evaluate(`(async () => {
+      const { SceneRenderer } = await import('/src/engine/SceneRenderer.ts');
+      const { ParticleSystem } = await import('/src/engine/ParticleSystem.ts');
+      const draw = SceneRenderer.prototype.drawForeground;
+      SceneRenderer.prototype.drawForeground = function (...args) {
+        window.finalSlot = this.plazaOrnamentSlots[11];
+        const result = draw.apply(this, args);
+        window.finishedTree = this.getVillageSnapshot().ornamentsInstalled;
+        return result;
+      };
+      window.celebrationSparkles = 0;
+      const emit = ParticleSystem.prototype.emit;
+      ParticleSystem.prototype.emit = function (kind, x, y, count, ...args) {
+        if (kind === 'sparkle') window.celebrationSparkles += count;
+        return emit.call(this, kind, x, y, count, ...args);
+      };
+      document.querySelector('.ornament-toggle').click();
+    })()`);
+    await waitForRenderer(client, "Boolean(window.finalSlot && document.querySelector('.ornament-grid button:not(:disabled)'))");
+    await client.evaluate("document.querySelector('.ornament-grid button:not(:disabled)').click()");
+    const last = await client.evaluate('window.finalSlot');
+    await client.send('Input.dispatchMouseEvent', { x: last.x, y: last.y, type: 'mousePressed', button: 'left', clickCount: 1 });
+    await client.send('Input.dispatchMouseEvent', { x: last.x, y: last.y, type: 'mouseReleased', button: 'left', clickCount: 1 });
+    await waitForRenderer(client, "window.finishedTree === 12 && window.celebrationSparkles >= 24");
+    console.log('Live celebration: 12 placed ornaments, 24 sparkle particles');
+  }
   if (process.env.SNOWSCAPE_QA_SCREENSHOT) {
     const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
     await writeFile(process.env.SNOWSCAPE_QA_SCREENSHOT, Buffer.from(data, 'base64'));

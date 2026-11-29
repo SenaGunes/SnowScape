@@ -17,6 +17,8 @@ export interface GiftBox {
   size: number;
   color: string;
   ribbonColor: string;
+  pattern: number;
+  ornament?: number;
   phase: 'fall' | 'bounce' | 'landed' | 'opening';
   age: number;
   reward: GiftReward | null;
@@ -28,11 +30,12 @@ export class GiftSystem {
 
   public drop(x: number, y: number, vx: number): boolean {
     if (this.boxes.length >= MAX_GIFTS) return false;
-    const [color, ribbonColor] = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+    const pattern = Math.floor(Math.random() * PALETTES.length);
+    const [color, ribbonColor] = PALETTES[pattern];
     this.boxes.push({
       id: 'gift-' + this.nextId++, x, y, vx, vy: 18, angle: 0,
       spin: (Math.random() < .5 ? -1 : 1) * (1.5 + Math.random()),
-      size: 8 + Math.random() * 4, color, ribbonColor, phase: 'fall', age: 0, reward: null
+      size: (8 + Math.random() * 4) * 1.3, color, ribbonColor, pattern, phase: 'fall', age: 0, reward: null
     });
     return true;
   }

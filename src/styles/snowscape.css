@@ -94,8 +94,61 @@ body,
   width: 308px;
   max-height: calc(100vh - 36px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px 15px;
   z-index: 40;
+}
+
+.ornament-toggle, .ornament-panel {
+  position: fixed;
+  left: 16px;
+  color: #435468;
+  background: rgba(249, 247, 250, .91);
+  border: 1px solid rgba(160, 163, 183, .35);
+}
+
+.ornament-toggle {
+  bottom: 18px;
+  z-index: 30;
+}
+
+.ornament-panel {
+  bottom: 59px;
+  width: min(280px, calc(100vw - 32px));
+  max-height: calc(100vh - 76px);
+  overflow: auto;
+  padding: 13px;
+  z-index: 41;
+}
+
+.ornament-panel p {
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+
+.ornament-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.ornament-grid button {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  padding: 3px;
+  font-size: 10px;
+  touch-action: none;
+}
+
+.ornament-grid button[aria-pressed='true'] {
+  background: #e0e5f4;
+  border-color: #8596b5;
+}
+
+.ornament-grid button:disabled {
+  opacity: .46;
+  cursor: default;
 }
 
 .settings-drawer {

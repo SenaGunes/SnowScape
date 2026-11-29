@@ -172,13 +172,26 @@ export class SnowEngine {
     return collected;
   }
 
+  public receiveSnow(x: number, spread: number, mass: number): void {
+    this.pendingSnow += Math.max(0, mass - this.depositSnow(x, spread, mass));
+  }
+
+  public sweepSnow(from: number, to: number): number {
+    const movement = to - from;
+    if (Math.abs(movement) < 3 || Math.abs(movement) > 90) return 0;
+    const mass = this.scoopSnow(from, 15, Math.min(2, Math.abs(movement) * .17), 8, undefined, 14);
+    this.receiveSnow(to + Math.sign(movement) * 13, 17, mass);
+    return mass;
+  }
+
   public update(
     dt: number,
     snowDensity: number,
     windStrength: number,
     lowPowerMode: boolean,
     weather = this.weather,
-    lamps: readonly { x: number; y: number }[] = []
+    lamps: readonly { x: number; y: number }[] = [],
+    wake?: { x: number; y: number; dx: number; dy: number }
   ): void {
     this.weather = weather;
     this.lamps = lamps;
@@ -199,6 +212,16 @@ export class SnowEngine {
       f.driftPhase += dt * (1.1 + f.depth * 0.35);
       f.x += (windPxPerSec * (0.55 + f.depth * 0.25) + Math.sin(f.driftPhase) * f.driftAmp) * dt;
       f.y += f.speedY * weather.speed * dt;
+      if (wake) {
+        const dx = f.x - wake.x;
+        const dy = f.y - wake.y;
+        const distance = dx * dx + dy * dy;
+        if (distance < 80 ** 2) {
+          const push = (1 - distance / 80 ** 2) * (.12 + f.depth * .08);
+          f.x += wake.dx * push;
+          f.y += wake.dy * push;
+        }
+      }
 
       if (f.x < -12) f.x += this.width + 24;
       if (f.x > this.width + 12) f.x -= this.width + 24;
@@ -295,7 +318,8 @@ export class SnowEngine {
 
     const grad = ctx.createLinearGradient(0, height - MAX_SNOW_HEIGHT, 0, height);
     grad.addColorStop(0, theme.snowFill);
-    grad.addColorStop(0.52, theme.snowHighlight);
+    grad.addColorStop(0.47, theme.snowFill);
+    grad.addColorStop(0.72, theme.snowHighlight);
     grad.addColorStop(1, theme.snowShadow);
     ctx.fillStyle = grad;
     ctx.fill();
@@ -303,6 +327,16 @@ export class SnowEngine {
     // Keep the ridge shading attached to the height map as snow is moved.
     ctx.save();
     ctx.clip();
+    ctx.strokeStyle = 'rgba(143,173,187,.17)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 8; i < len - 8; i += 17) {
+      const x = i * BUCKET_PX;
+      const y = height - this.heightMap[i] + 9;
+      ctx.moveTo(x - 23, height - this.heightMap[i - 6] + 12);
+      ctx.quadraticCurveTo(x + 3, y - 5, x + 26, height - this.heightMap[i + 6] + 13);
+    }
+    ctx.stroke();
     ctx.beginPath();
     for (let i = 1; i < len - 1; i += 2) {
       const depth = this.heightMap[i];

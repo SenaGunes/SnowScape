@@ -13,6 +13,7 @@ export interface SnowmanRuntimeAnim {
   clickBounce: number; // 0..1 decaying spring on click
   lookX: number;
   lookY: number;
+  hatSnow: number;
 }
 
 export interface SnowmanBounds {
@@ -26,8 +27,10 @@ export interface SnowmanBounds {
 
 export class SnowmanSystem {
   private coating = 0;
+  private snowfall = 0;
   public setSnowfall(dt: number, precipitation: number): void {
-    this.coating = Math.min(1, this.coating + dt * precipitation * .019);
+    this.snowfall = dt * precipitation * .019;
+    this.coating = Math.min(1, this.coating + this.snowfall);
   }
 
   private anims = new Map<string, SnowmanRuntimeAnim>();
@@ -43,7 +46,8 @@ export class SnowmanSystem {
         mergeSquash: 0,
         clickBounce: 0,
         lookX: 0,
-        lookY: 0
+        lookY: 0,
+        hatSnow: 0
       };
       this.anims.set(id, a);
     }
@@ -62,6 +66,17 @@ export class SnowmanSystem {
     a.clickBounce = 1;
     a.isWaving = true;
     a.waveTimer = 1.4;
+  }
+
+  public releaseHatSnow(snowman: SnowmanData, x: number, y: number, bounds: SnowmanBounds): number {
+    if (snowman.customization.hat === 'none' || Math.abs(x - bounds.centerX) > bounds.headRadius * .88 ||
+        y > bounds.headCenterY - bounds.headRadius * .67 ||
+        y < bounds.headCenterY - bounds.headRadius * 2.35) return 0;
+    const anim = this.getAnim(snowman.id);
+    if (anim.hatSnow < .07) return 0;
+    const mass = anim.hatSnow * bounds.headRadius * .75;
+    anim.hatSnow = 0;
+    return mass;
   }
 
   public getBounds(
@@ -124,6 +139,7 @@ export class SnowmanSystem {
 
     for (const sm of snowmen) {
       const a = this.getAnim(sm.id);
+      a.hatSnow = sm.customization.hat === 'none' ? 0 : Math.min(1, a.hatSnow + this.snowfall);
       const b = this.getBounds(sm, screenWidth, screenHeight, snowEngine);
 
       // Natural blinking
@@ -281,6 +297,7 @@ export class SnowmanSystem {
         ctx.fill();
       }
       if (sm.customization.hat !== 'none') {
+        ctx.globalAlpha = anim.hatSnow * .77;
         ctx.beginPath();
         ctx.ellipse(0, headY - headR * 1.59, headR * .33, 1.6 * sm.scale, 0, 0, Math.PI * 2);
         ctx.fill();

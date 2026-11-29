@@ -7,6 +7,39 @@ import { PlowSystem } from '../src/engine/PlowSystem.ts';
 import { createSnowmanFromBalls, findStackTarget } from '../src/engine/stacking.ts';
 import { THEMES } from '../src/themes/themes.ts';
 import { DEFAULT_STATE } from '../shared/types.ts';
+import { ORNAMENT_COUNT, placeOrnament, sanitizeOrnaments, unlockOrnament } from '../shared/ornaments.ts';
+
+test('Ornaments reject locked, duplicate and occupied placements and survive a save round trip', () => {
+  let collection = sanitizeOrnaments(undefined);
+  assert.equal(placeOrnament(collection, 0, 0), collection);
+  for (let slot = 0; slot < ORNAMENT_COUNT; slot++) {
+    const id = unlockOrnament(collection);
+    collection = { ...collection, unlocked: [...collection.unlocked, id] };
+    if (slot > 0) assert.equal(placeOrnament(collection, id, 0), collection);
+    collection = placeOrnament(collection, id, slot);
+    assert.equal(placeOrnament(collection, id, ORNAMENT_COUNT - 1), collection);
+  }
+  assert.equal(unlockOrnament(collection), undefined);
+  assert.deepEqual(sanitizeOrnaments(JSON.parse(JSON.stringify(collection))), collection);
+  assert.deepEqual(sanitizeOrnaments({ unlocked: [0, 0, -1, 99], placed: [0, 0, 1] }).placed.slice(0, 3),
+    [0, null, null]);
+});
+
+test('Optional pointer wake stays local and sweeping conserves snow even near an edge', () => {
+  const snow = new SnowEngine(880, 660);
+  const before = snow.getSnowMass();
+  assert.ok(snow.sweepSnow(18, 4) > 0);
+  assert.ok(snow.sweepSnow(160, 185) > 0);
+  assert.ok(Math.abs(snow.getSnowMass() - before) < 1e-8);
+  assert.equal(snow.sweepSnow(100, 300), 0);
+  snow.population = 2;
+  const local = { ...snow.flakes[0], x: 150, y: 200 };
+  const distant = { ...snow.flakes[1], x: 450, y: 200 };
+  snow.flakes = [local, distant];
+  snow.update(0, 0, 0, false, undefined, [], { x: 150, y: 200, dx: 20, dy: -10 });
+  assert.ok(local.x > 150 && local.y < 200);
+  assert.equal(distant.x, 450);
+});
 
 test('SnowEngine: snow accumulates, smooths, scoops, and resizes cleanly', () => {
   const snow = new SnowEngine(1200, 800);

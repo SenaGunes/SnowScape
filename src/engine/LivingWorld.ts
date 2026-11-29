@@ -6,6 +6,8 @@ import type { ChimneyAnchor } from './SceneRenderer';
 import type { ParticleSystem } from './ParticleSystem';
 import type { SnowEngine } from './SnowEngine';
 import type { WinterTree } from './TreeSnow';
+import { drawOrnament } from './ornamentArt';
+import type { SoundEngine } from './SoundEngine';
 
 interface Critter {
   id: string;
@@ -36,7 +38,6 @@ interface SantaSleigh {
   speed: number;
   phase: number;
   drops: number;
-  origin: number;
 }
 
 interface DistantTrain {
@@ -71,7 +72,8 @@ export class LivingWorld {
     particles: ParticleSystem,
     sceneryVisible: boolean,
     precipitation = 0,
-    trees: readonly WinterTree[] = []
+    trees: readonly WinterTree[] = [],
+    sound?: SoundEngine
   ): void {
     if (chimneys.length > 0) {
       this.smokeAccumulator += dt;
@@ -182,19 +184,21 @@ export class LivingWorld {
           dir: fromLeft ? 1 : -1,
           speed: 105,
           phase: 0,
-          drops: 0,
-          origin: fromLeft ? -140 : screenWidth + 140
+          drops: 0
         };
         this.sleighCooldown = 25 + Math.random() * 35;
+        sound?.playSleighBells();
       }
     } else {
       const sleigh = this.sleigh;
       sleigh.phase += dt;
       sleigh.x += sleigh.dir * sleigh.speed * dt;
-      const progress = Math.abs(sleigh.x - sleigh.origin) / (screenWidth + 280);
-      const dropPoint = [0.34, 0.66][sleigh.drops];
-      if (dropPoint !== undefined && progress >= dropPoint) {
-        this.gifts.drop(sleigh.x - 56 * sleigh.dir, sleigh.y + this.flightLift(sleigh.phase) + 5, sleigh.dir * 34);
+      const dropY = sleigh.y + this.flightLift(sleigh.phase) + 5;
+      const giftX = sleigh.x - 56 * sleigh.dir;
+      const landingX = screenWidth * .515 + sleigh.dir * (sleigh.drops === 0 ? -39 : 42);
+      const fallTime = Math.sqrt(2 * Math.max(0, screenHeight - dropY - 38) / 230);
+      if (sleigh.drops < 2 && (giftX - landingX) * sleigh.dir + 28 * fallTime >= 0) {
+        this.gifts.drop(giftX, dropY, sleigh.dir * 28);
         sleigh.drops++;
       }
       if ((this.sleigh.dir === 1 && this.sleigh.x > screenWidth + 180) || (this.sleigh.dir === -1 && this.sleigh.x < -180)) {
@@ -215,7 +219,10 @@ export class LivingWorld {
         this.trainCooldown = 28 + Math.random() * 20;
       }
     } else {
+      const before = this.train.x;
       this.train.x += this.train.dir * this.train.speed * dt;
+      const whistleX = screenWidth * (this.train.dir === 1 ? .37 : .67);
+      if ((before - whistleX) * this.train.dir < 0 && (this.train.x - whistleX) * this.train.dir >= 0) sound?.playTrainWhistle();
       if (sceneryVisible && Math.random() < dt * 3.5) {
         particles.emit('smoke', this.train.x + this.train.dir * 17, railY(this.train.x, screenWidth, screenHeight) - 20, 1, ['#FFFFFF']);
       }
@@ -320,14 +327,24 @@ export class LivingWorld {
     ctx.scale(sleigh.dir, 1);
     ctx.rotate(Math.cos(time * 1.25) * .035 + Math.cos(time * .51) * .014);
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#A68A70';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#917460';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(-91, 6);
     ctx.quadraticCurveTo(-67, 13, -40, 5);
     ctx.quadraticCurveTo(-33, 3, -35, -2);
     ctx.stroke();
-    ctx.fillStyle = '#C8968F';
+    ctx.strokeStyle = '#D3B592'; ctx.lineWidth = .8;
+    ctx.beginPath(); ctx.moveTo(-88, 6); ctx.quadraticCurveTo(-61, 10, -38, 4); ctx.stroke();
+    ctx.fillStyle = '#A08970';
+    ctx.beginPath(); ctx.ellipse(-84, -15, 11, 9, -.37, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#C9AE91';
+    ctx.beginPath(); ctx.ellipse(-86, -18, 7, 5, -.37, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#E2C4A1'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-92, -23); ctx.quadraticCurveTo(-88, -21, -84, -24); ctx.stroke();
+    const bodyShade = ctx.createLinearGradient(0, -16, 0, 5);
+    bodyShade.addColorStop(0, '#D6A39A'); bodyShade.addColorStop(1, '#AD7C78');
+    ctx.fillStyle = bodyShade;
     ctx.beginPath();
     ctx.moveTo(-90, -17);
     ctx.quadraticCurveTo(-74, -9, -43, -13);
@@ -335,18 +352,30 @@ export class LivingWorld {
     ctx.lineTo(-78, 4);
     ctx.quadraticCurveTo(-90, 1, -90, -17);
     ctx.fill();
-    ctx.fillStyle = '#B97978';
+    ctx.strokeStyle = '#E6BAA2'; ctx.lineWidth = 1.1;
+    for (const y of [-6, -2]) {
+      ctx.beginPath(); ctx.moveTo(-86, y); ctx.quadraticCurveTo(-69, y + 4, -50, y - 1); ctx.stroke();
+    }
+    ctx.fillStyle = '#A66970';
     ctx.beginPath();
     ctx.ellipse(-66, -18, 10, 11, 0.2, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = '#755F64';
+    ctx.fillRect(-73, -13, 16, 2.2);
+    ctx.strokeStyle = '#E8BB7E'; ctx.lineWidth = .9; ctx.strokeRect(-64, -13.5, 3.5, 3.2);
     ctx.fillStyle = '#E8BA9D';
     ctx.beginPath();
     ctx.arc(-64, -28, 7, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FAF5EF';
     ctx.beginPath();
-    ctx.ellipse(-61, -25, 5, 6, 0.3, 0, Math.PI * 2);
+    ctx.ellipse(-60, -23.5, 6.5, 7, 0.3, 0, Math.PI * 2);
+    ctx.ellipse(-64, -23, 4, 5.3, -.4, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = '#725F66';
+    ctx.beginPath(); ctx.arc(-61, -29, .9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#DFA78F';
+    ctx.beginPath(); ctx.ellipse(-56.5, -27, 2.2, 1.6, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#B97978';
     ctx.beginPath();
     ctx.moveTo(-72, -29);
@@ -354,9 +383,14 @@ export class LivingWorld {
     ctx.quadraticCurveTo(-62, -40, -57, -30);
     ctx.closePath();
     ctx.fill();
-    const wave = Math.sin(time * 7.7);
-    const palmX = -78 + wave * 4;
-    const palmY = -30 - Math.cos(time * 7.7) * 3;
+    ctx.strokeStyle = '#FFF2E4'; ctx.lineWidth = 2.8;
+    ctx.beginPath(); ctx.moveTo(-72, -30); ctx.quadraticCurveTo(-66, -32, -57, -30); ctx.stroke();
+    ctx.fillStyle = '#FFF2E4';
+    ctx.beginPath(); ctx.arc(-76, -33, 2.5, 0, Math.PI * 2); ctx.fill();
+    const waveClock = time % 7;
+    const waveAmount = Math.min(1, Math.max(0, (waveClock - 1) * 3), Math.max(0, (3.3 - waveClock) * 3));
+    const palmX = -57 + (-20 + Math.sin(time * 7.7) * 4) * waveAmount;
+    const palmY = -17 - (13 + Math.cos(time * 7.7) * 3) * waveAmount;
     ctx.strokeStyle = '#B97978';
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -387,19 +421,27 @@ export class LivingWorld {
         ctx.beginPath();
         for (const leg of [-9, 5]) {
           const phase = stride + leg * .22 + (side === 1 ? 0 : Math.PI * .8);
-          const swing = Math.sin(phase) * 6;
-          const hoofY = 1 - Math.max(0, Math.cos(phase)) * 5;
+          const swing = Math.sin(phase) * 7.4;
+          const hoofY = 2 - Math.max(0, Math.cos(phase)) * 7;
           ctx.moveTo(leg, -11);
-          ctx.quadraticCurveTo(leg - swing * .35, -4, leg + swing, hoofY);
+          ctx.quadraticCurveTo(leg + swing * .45, -5 - Math.max(0, Math.cos(phase)) * 2, leg + swing, hoofY);
         }
         ctx.stroke();
       }
-      ctx.fillStyle = '#BCA087';
+      const fur = ctx.createLinearGradient(0, -26, 0, -7);
+      fur.addColorStop(0, '#D8BA9C'); fur.addColorStop(1, '#AE8C77');
+      ctx.fillStyle = fur;
       ctx.beginPath();
       ctx.ellipse(-2, -13, 13, 6.6, -0.20, 0, Math.PI * 2);
       ctx.ellipse(9, -19, 5, 8, 0.5, 0, Math.PI * 2);
       ctx.ellipse(15, -23, 7, 4, 0.13, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = '#E5C5A7';
+      ctx.beginPath(); ctx.ellipse(-5, -12, 7, 2.9, -.12, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(8, -25, 4.4, 2, .58, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#A46F73'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(7, -20); ctx.lineTo(12, -14); ctx.stroke();
+      ctx.fillStyle = '#E9C28A'; ctx.beginPath(); ctx.arc(11, -14, 1.6, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#8B7668';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -413,6 +455,7 @@ export class LivingWorld {
       ctx.fillStyle = '#7B5F59';
       ctx.beginPath();
       ctx.arc(17, -24, 1, 0, Math.PI * 2);
+      ctx.ellipse(21, -22, 1.8, 1.5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -430,6 +473,19 @@ export class LivingWorld {
       groundShadow(ctx, size * 1.7, .22);
       ctx.restore();
     }
+    if (gift.phase === 'landed') {
+      ctx.save();
+      ctx.globalAlpha *= .26 + .25 * Math.sin(gift.age * 2.4) ** 2;
+      ctx.strokeStyle = '#FFF2C8'; ctx.lineWidth = 1.2;
+      for (const [x, y] of [[size, -size * .95], [-size * .88, -size * .60]]) {
+        ctx.beginPath(); ctx.moveTo(x - 2.7, y); ctx.lineTo(x + 2.7, y);
+        ctx.moveTo(x, y - 2.7); ctx.lineTo(x, y + 2.7); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (gift.ornament !== undefined && opened > 0) {
+      drawOrnament(ctx, gift.ornament, 2, -size * (1 + opened * 1.8), 1.3 + opened * .4);
+    }
     ctx.rotate(gift.angle);
     ctx.globalAlpha *= 1 - opened * .75;
     ctx.lineWidth = 1;
@@ -439,6 +495,14 @@ export class LivingWorld {
     ctx.roundRect(-size, -size * .38, size * 2, size * 1.10, 2.6);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.24)';
+    if (gift.pattern % 2 === 0) {
+      for (const x of [-.67, -.36, .36, .67]) {
+        ctx.beginPath(); ctx.arc(size * x, size * (.2 + x * .18), 1.05, 0, Math.PI * 2); ctx.fill();
+      }
+    } else {
+      for (const y of [0, .36]) ctx.fillRect(-size + 2, size * y, size * 2 - 4, 1);
+    }
     ctx.fillStyle = gift.ribbonColor;
     ctx.fillRect(-size * .19, -size * .38, size * .38, size * 1.1);
 

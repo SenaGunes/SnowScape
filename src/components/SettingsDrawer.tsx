@@ -216,6 +216,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             onChange={(e) => onChange({ plowCount: Number(e.target.value) })}
           />
         </div>
+        <label className="toggle-row">
+          <span>Fare ile kar taneleri ve şapka karı</span>
+          <input type="checkbox" checked={settings.pointerSnowEnabled}
+            onChange={(e) => onChange({ pointerSnowEnabled: e.target.checked })} />
+        </label>
+        <label className="toggle-row">
+          <span>Kar süpürme (Shift + sürükle)</span>
+          <input type="checkbox" checked={settings.sweepSnowEnabled}
+            onChange={(e) => onChange({ sweepSnowEnabled: e.target.checked })} />
+        </label>
 
       </section>
       <section hidden={category !== 'Çevre ve Canlı Dünya'} aria-label="Çevre ve Canlı Dünya">
