@@ -1,6 +1,7 @@
 import type { WeatherMode } from './weather';
 import type { GiftReward } from './giftRewards';
 import type { OrnamentCollection } from './ornaments';
+import type { WinterCollection } from './winterCollection';
 
 export const MAX_SNOW_RESERVE = 99_999;
 
@@ -23,6 +24,9 @@ export interface SnowmanCustomization {
   outfit: OutfitType;
   outfitColor: string;
   accessory: AccessoryType;
+  cosmetics?: Record<string, string>;
+  buttonColor?: string;
+  accessoryColor?: string;
 }
 
 export interface SnowmanData {
@@ -64,6 +68,7 @@ export interface SnowScapeState {
   snowReserve: number;
   giftRewards: GiftReward[];
   ornaments: OrnamentCollection;
+  winterCollection: WinterCollection;
 }
 
 export interface DisplayMetrics {
@@ -106,5 +111,6 @@ export const DEFAULT_STATE: SnowScapeState = {
   snowmen: [],
   snowReserve: 25,
   giftRewards: [],
-  ornaments: { unlocked: [], placed: [] }
+  ornaments: { unlocked: [], placed: [] },
+  winterCollection: { unlocked: [], active: {} }
 };

@@ -3,7 +3,8 @@ import type { ParticleSystem } from './ParticleSystem';
 import type { SnowEngine } from './SnowEngine';
 
 export const MAX_GIFTS = 3;
-const PALETTES = [['#D9A7B4', '#FFF0C9'], ['#A5C3DA', '#FAE1D0'], ['#A9C8B6', '#FFECCA'], ['#C6B6D9', '#FFF1D8']];
+const PALETTES = [['#D9A7B4', '#FFF0C9'], ['#A5C3DA', '#FAE1D0'], ['#A9C8B6', '#FFECCA'], ['#C6B6D9', '#FFF1D8'],
+  ['#DCB696', '#FFF2DB'], ['#9FB5C5', '#F2CDD1']];
 const REWARDS = Object.keys(GIFT_REWARDS) as GiftReward[];
 
 export interface GiftBox {
@@ -19,6 +20,7 @@ export interface GiftBox {
   ribbonColor: string;
   pattern: number;
   ornament?: number;
+  reveal?: string;
   phase: 'fall' | 'bounce' | 'landed' | 'opening';
   age: number;
   reward: GiftReward | null;
@@ -70,7 +72,7 @@ export class GiftSystem {
         }
       } else {
         box.y = snow.getSurfaceY(box.x, height) - box.size * .75;
-        if (box.age >= (box.phase === 'opening' ? 0.85 : 42)) this.boxes.splice(i, 1);
+        if (box.age >= (box.phase === 'opening' ? 1.75 : 52)) this.boxes.splice(i, 1);
       }
     }
   }

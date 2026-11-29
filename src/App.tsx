@@ -1,7 +1,8 @@
 import { WeatherSystem } from './engine/WeatherSystem';
 import { ballSnowMass, SNOW_PER_RESERVE } from '../shared/snowMass';
 import { GIFT_REWARDS } from '../shared/giftRewards';
-import { ORNAMENT_LABELS, placeOrnament, unlockOrnament } from '../shared/ornaments';
+import { ORNAMENT_COUNT, ORNAMENT_LABELS, placeOrnament, unlockOrnament } from '../shared/ornaments';
+import { getWinterReward, RARITIES, rewardSlot, rollWinterReward, type WinterReward } from '../shared/winterCollection';
 import { placeSnowman, snowmanCircles } from './engine/snowmanGeometry';
 import type { WinterTree } from './engine/TreeSnow';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -28,6 +29,7 @@ import { FloatingDock } from './components/FloatingDock';
 import { SnowmanCustomizer } from './components/SnowmanCustomizer';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { OrnamentCollection } from './components/OrnamentCollection';
+import { WinterCollection } from './components/WinterCollection';
 import { drawOrnament } from './engine/ornamentArt';
 
 interface DragSnowmanState {
@@ -46,6 +48,10 @@ export const App: React.FC = () => {
   const [selectedSnowmanId, setSelectedSnowmanId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
+  const [rewardsOpen, setRewardsOpen] = useState(false);
+  const [ballMenu, setBallMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const ballMenuRef = useRef<string | null>(null);
+  ballMenuRef.current = ballMenu?.id ?? null;
   const [selectedOrnament, setSelectedOrnament] = useState<number | null>(null);
   const ornamentRef = useRef<number | null>(null);
   const ornamentDrag = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -105,6 +111,8 @@ export const App: React.FC = () => {
     scheduleSave(next);
     setSelectedOrnament(null);
     soundRef.current?.playChime(880);
+    const point = scene.plazaOrnamentSlots[slot];
+    particlesRef.current?.emit('sparkle', point.x, point.y, 3, ['#FFE7A8', '#FFF6D9']);
     if (ornaments.placed.every((item) => item !== null)) {
       for (const point of scene.plazaOrnamentSlots) {
         particlesRef.current?.emit('sparkle', point.x, point.y, 2, ['#FFE7A8', '#FFF6D9']);
@@ -113,6 +121,31 @@ export const App: React.FC = () => {
     }
     return true;
   }, [runtime.paused, runtime.hidden, scheduleSave, showToast]);
+
+  const equipReward = useCallback((item: WinterReward, snowmanId: string) => {
+    setState((prev) => {
+      if (!prev.winterCollection.unlocked.includes(item.id)) return prev;
+      const toggle = (selections: Record<string, string>, slot: string) => {
+        const next = { ...selections };
+        if (next[slot] === item.id) delete next[slot];
+        else {
+          next[slot] = item.id;
+          if (slot === 'scarf') delete next.bow;
+          if (slot === 'bow') delete next.scarf;
+        }
+        return next;
+      };
+      const next = item.category === 0 ? {
+        ...prev, snowmen: prev.snowmen.map((sm) => sm.id === snowmanId ? {
+          ...sm, customization: { ...sm.customization, cosmetics: toggle(sm.customization.cosmetics ?? {}, item.kind) }
+        } : sm)
+      } : {
+        ...prev, winterCollection: { ...prev.winterCollection, active: toggle(prev.winterCollection.active, rewardSlot(item)) }
+      };
+      scheduleSave(next);
+      return next;
+    });
+  }, [scheduleSave]);
 
   const updateSettings = useCallback(
     (patch: Partial<SnowScapeSettings>) => {
@@ -320,7 +353,8 @@ export const App: React.FC = () => {
         curState.settings.backgroundOpacity > 0,
         precipitation,
         scene.treeSnow.trees,
-        soundRef.current ?? undefined
+        soundRef.current ?? undefined,
+        getWinterReward(curState.winterCollection.active.animal)
       );
       if (settings.soundEnabled && settings.soundVolume > 0) {
         const rolling = balls.some(({ body, radius }) => Math.abs(body.velocity.x) > .6 &&
@@ -353,11 +387,13 @@ export const App: React.FC = () => {
       const sceneryOpacity = curState.settings.backgroundOpacity;
       snow.drawFlakes(ctx, theme, 0);
       living.drawRailTraffic(ctx, width, height, scene.sceneryAlpha(sceneryOpacity));
-      scene.drawForeground(ctx, sceneryOpacity, theme, snow, curState.ornaments.placed, ornamentRef.current !== null);
+      const active = curState.winterCollection.active;
+      scene.drawForeground(ctx, sceneryOpacity, theme, snow, curState.ornaments.placed, ornamentRef.current !== null,
+        getWinterReward(active.village), getWinterReward(active.tree));
       snow.drawFlakes(ctx, theme, 1);
       if (curState.settings.lowPowerMode) snow.drawFlakes(ctx, theme, 2);
       snow.draw(ctx, width, height, theme);
-      plows.draw(ctx, height, snow, theme, timeSec);
+      plows.draw(ctx, height, snow, theme, timeSec, getWinterReward(active.paint), getWinterReward(active.cabin), getWinterReward(active.trim));
       snowmenSys.drawAll(
         ctx,
         curState.snowmen,
@@ -370,7 +406,7 @@ export const App: React.FC = () => {
         timeSec
       );
       living.draw(ctx, height, snow, theme);
-      physics.draw(ctx, theme, stackPreviewRef.current, snow);
+      physics.draw(ctx, theme, stackPreviewRef.current, snow, ballMenuRef.current);
       particles.draw(ctx);
       if (!curState.settings.lowPowerMode) snow.drawFlakes(ctx, theme, 2);
       if (ornamentDrag.current) {
@@ -500,6 +536,7 @@ export const App: React.FC = () => {
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
       if ((e.target as HTMLElement).closest('.interactive-ui')) return;
+      if (ballMenuRef.current) setBallMenu(null);
       const x = e.clientX;
       const y = e.clientY;
       pointerRef.current = { x, y };
@@ -514,27 +551,32 @@ export const App: React.FC = () => {
 
       // 1. Check gift box first
       const gift = living.hitTestGift(x, y);
-      const opened = gift && living.openGift(gift.id, stateRef.current.giftRewards, particles);
+      const opened = !runtime.paused && gift && living.openGift(gift.id, stateRef.current.giftRewards, particles);
       if (opened) {
-        const ornament = unlockOrnament(stateRef.current.ornaments);
-        if (gift) gift.ornament = ornament;
+        const prev = stateRef.current;
+        const ornament = unlockOrnament(prev.ornaments);
+        const complete = prev.ornaments.placed.filter((id) => id !== null).length === ORNAMENT_COUNT;
+        const collectible = complete ? rollWinterReward(prev.winterCollection.unlocked) : undefined;
+        const snowBonus = collectible ? 5 : 15;
         soundRef.current?.playChime(740);
         const rewards = [opened.reward ? GIFT_REWARDS[opened.reward].label : '',
-          ornament === undefined ? '' : ORNAMENT_LABELS[ornament % ORNAMENT_LABELS.length]].filter(Boolean);
-        showToast(rewards.length ? rewards.join(' ve ') + ' koleksiyona eklendi · +15 kar' : 'Hediye açıldı · +15 kar');
-        setState((prev) => {
-          const reward = opened.reward;
-          const unlocked = unlockOrnament(prev.ornaments);
-          const next = {
-            ...prev,
-            ornaments: unlocked === undefined ? prev.ornaments :
-              { ...prev.ornaments, unlocked: [...prev.ornaments.unlocked, unlocked] },
-            giftRewards: reward && !prev.giftRewards.includes(reward) ? [...prev.giftRewards, reward] : prev.giftRewards,
-            snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + 15)
-          };
-          scheduleSave(next);
-          return next;
-        });
+          ornament === undefined ? '' : ORNAMENT_LABELS[ornament % ORNAMENT_LABELS.length],
+          collectible ? collectible.label + ' · ' + RARITIES[collectible.tier] : ''].filter(Boolean);
+        if (gift) {
+          gift.ornament = ornament;
+          gift.reveal = collectible?.label ?? rewards[0];
+        }
+        showToast((rewards.join(' · ') || 'Hediye açıldı') + ` · +${snowBonus} kar`);
+        const next = {
+          ...prev,
+          ornaments: ornament === undefined ? prev.ornaments : { ...prev.ornaments, unlocked: [...prev.ornaments.unlocked, ornament] },
+          winterCollection: collectible ? { ...prev.winterCollection, unlocked: [...prev.winterCollection.unlocked, collectible.id] } : prev.winterCollection,
+          giftRewards: opened.reward ? [...prev.giftRewards, opened.reward] : prev.giftRewards,
+          snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + snowBonus)
+        };
+        stateRef.current = next;
+        setState(next);
+        scheduleSave(next);
         return;
       }
 
@@ -817,16 +859,33 @@ export const App: React.FC = () => {
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
+      onContextMenu={(event) => {
+        if ((event.target as HTMLElement).closest('.interactive-ui')) return;
+        const ball = physicsRef.current?.hitTestBall(event.clientX, event.clientY);
+        if (!ball || ball.isDragging) return;
+        event.preventDefault();
+        setBallMenu({ id: ball.id, x: event.clientX, y: event.clientY });
+      }}
     >
       <canvas ref={canvasRef} className="snowscape-canvas" />
 
-      <button className="glass-panel interactive-ui dock-btn ornament-toggle" type="button"
-        aria-expanded={collectionOpen} onClick={() => {
-          setCollectionOpen(!collectionOpen);
-          if (collectionOpen) setSelectedOrnament(null);
-        }}>
-        Ağaç süsleri
-      </button>
+      {ballMenu && <div className="interactive-ui glass-panel ball-menu" style={{
+        left: Math.max(8, Math.min(viewport.width - 174, ballMenu.x - 75)),
+        top: Math.max(8, Math.min(viewport.height - 55, ballMenu.y - 48))
+      }}>
+        <button className="chip-btn" onClick={() => {
+          const physics = physicsRef.current;
+          const ball = physics?.getBalls().find((item) => item.id === ballMenu.id);
+          if (ball && !ball.isDragging) {
+            physics?.removeBall(ball.id);
+            stackPreviewRef.current = null;
+            snowRef.current?.receiveSnow(ball.body.position.x, 23, ball.mass);
+          }
+          setBallMenu(null);
+        }}>Kar topunu sil</button>
+        <button className="icon-close-btn" aria-label="İptal" onClick={() => setBallMenu(null)}>×</button>
+      </div>}
+      {rewardsOpen && <WinterCollection state={state} onEquip={equipReward} onClose={() => setRewardsOpen(false)} />}
       {collectionOpen && <OrnamentCollection collection={state.ornaments} selected={ornamentRef.current}
         onSelect={setSelectedOrnament}
         onDrag={(item) => {
@@ -852,6 +911,8 @@ export const App: React.FC = () => {
         <SnowmanCustomizer
           snowman={selectedSnowman}
           giftRewards={state.giftRewards}
+          winterRewards={state.winterCollection.unlocked}
+          onEquipReward={(item) => equipReward(item, selectedSnowman.id)}
           anchorX={selectedBounds.centerX}
           anchorY={selectedBounds.headCenterY}
           screenWidth={viewport.width}
@@ -883,9 +944,22 @@ export const App: React.FC = () => {
         snowReserve={state.snowReserve}
         runtime={runtime}
         settingsOpen={settingsOpen}
+        treeOpen={collectionOpen}
+        rewardsOpen={rewardsOpen}
+        onToggleTree={() => {
+          setCollectionOpen(!collectionOpen); setRewardsOpen(false); setSettingsOpen(false);
+          setSelectedOrnament(null);
+        }}
+        onToggleRewards={() => {
+          setRewardsOpen(!rewardsOpen); setCollectionOpen(false); setSettingsOpen(false);
+          setSelectedOrnament(null);
+        }}
         onSpawnSnowball={() => spawnSnowballFromReserve()}
         onTogglePause={() => void window.snowscape?.togglePause()}
-        onToggleSettings={() => setSettingsOpen((prev) => !prev)}
+        onToggleSettings={() => {
+          setSettingsOpen(!settingsOpen); setCollectionOpen(false); setRewardsOpen(false);
+          setSelectedOrnament(null);
+        }}
       />
     </div>
   );

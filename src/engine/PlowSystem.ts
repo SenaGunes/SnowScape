@@ -2,6 +2,7 @@ import type { ThemePalette } from '../themes/themes';
 import type { SnowEngine } from './SnowEngine';
 import type { ParticleSystem } from './ParticleSystem';
 import { groundShadow, wheel } from './winterArt.ts';
+import type { WinterReward } from '../../shared/winterCollection';
 
 interface SnowZone {
   start: number;
@@ -35,7 +36,9 @@ const DISPATCH_DEPTH = 31;
 const CLEARED_DEPTH = 26;
 const FLOOR = 22;
 const CAPACITY = 900;
-const BLADE_OFFSET = 21;
+const VEHICLE_SCALE = 1.1;
+const BLADE_OFFSET = 21 * VEHICLE_SCALE;
+const LEADING_EDGE = 27 * VEHICLE_SCALE;
 const COLORS = ['#92B9C0', '#A5B9A4', '#C2A6AC'];
 const COLLECTION_INSET = 52;
 
@@ -150,7 +153,7 @@ export class PlowSystem {
     const alreadyRecovering = ++plow.recoveryAttempts >= 2;
     plow.returnSide = reachable ?? (plow.x < width / 2 ? 1 : -1);
     plow.bypass = reachable === undefined || alreadyRecovering;
-    plow.reverseRemaining = 22;
+    plow.reverseRemaining = 22 * VEHICLE_SCALE;
     plow.blockedFor = 0;
     plow.mode = plow.carriedSnow > 0 ? 'deliver' : 'exit';
   }
@@ -188,7 +191,7 @@ export class PlowSystem {
     const delta = target - plow.x;
     const movement = Math.sign(delta);
     const travelled = Math.min(Math.abs(delta), speed * dt);
-    const lead = plow.x + 27 * movement;
+    const lead = plow.x + LEADING_EDGE * movement;
     if (!plow.bypass && travelled > 0 &&
         !this.pathOpen(lead - 5 * movement, lead + movement * travelled, width, canClear)) {
       plow.blockedFor += dt;
@@ -200,15 +203,16 @@ export class PlowSystem {
     if (!reversing && plow.mode !== 'clear' && movement !== 0) plow.dir = movement as 1 | -1;
     const distance = reversing ? Math.min(travelled, 65 * dt) : travelled;
     plow.x += movement * distance;
-    plow.wheelAngle += distance / 5.6 * (reversing ? -1 : 1);
+    plow.wheelAngle += distance / (5.6 * VEHICLE_SCALE) * (reversing ? -1 : 1);
     plow.reverseRemaining = Math.max(0, plow.reverseRemaining - distance);
     if (plow.mode === 'clear') {
       const bladeX = plow.x + plow.dir * BLADE_OFFSET;
       const depth = Math.max(0, snow.getHeightAt(bladeX) - FLOOR);
-      const collected = snow.scoopSnow(bladeX, 16, dt * (9 + depth * .48), FLOOR, scoopAllowed, CAPACITY - plow.carriedSnow);
+      const collected = snow.scoopSnow(bladeX, 16 * VEHICLE_SCALE, dt * (9 + depth * .48), FLOOR, scoopAllowed, CAPACITY - plow.carriedSnow);
       plow.carriedSnow += collected;
       if (collected > .15 && Math.random() < dt * 12) {
-        particles.emit('snow-puff', bladeX, snow.getSurfaceY(bladeX, height) - 2, 1, ['#F7FAFA', '#E1EDF1']);
+        particles.emit('snow-puff', bladeX + plow.dir * 4, snow.getSurfaceY(bladeX, height) - 3,
+          collected > .8 ? 2 : 1, ['#F7FAFA', '#E1EDF1']);
       }
     }
     if (!plow.bypass && plow.x >= 0 && plow.x <= width && Math.abs(plow.x - plow.lastTrackX) >= 8) {
@@ -247,8 +251,10 @@ export class PlowSystem {
 
   public hitTest(x: number, y: number, height: number, snow: SnowEngine): SnowPlow | null {
     return this.active.find((plow) => {
-      const ground = snow.getSurfaceY(plow.x, height);
-      return Math.abs(x - plow.x) <= 25 && y >= ground - 32 && y <= ground + 4;
+      const ground = snow.getSurfaceY(plow.x, height) - plow.laneOffset;
+      const forward = (x - plow.x) * plow.dir;
+      return forward >= -21 * VEHICLE_SCALE && forward <= LEADING_EDGE &&
+        y >= ground - 33 * VEHICLE_SCALE && y <= ground + 4;
     }) ?? null;
   }
 
@@ -256,7 +262,8 @@ export class PlowSystem {
     plow.flash = 0.8;
   }
 
-  public draw(ctx: CanvasRenderingContext2D, height: number, snow: SnowEngine, theme: ThemePalette, time: number): void {
+  public draw(ctx: CanvasRenderingContext2D, height: number, snow: SnowEngine, theme: ThemePalette, time: number,
+    paint?: WinterReward, cabin?: WinterReward, trim?: WinterReward): void {
     ctx.save();
     ctx.strokeStyle = '#829FAE';
     ctx.lineWidth = 1.2;
@@ -269,22 +276,23 @@ export class PlowSystem {
       ctx.stroke();
     }
     ctx.restore();
-    for (const plow of this.active) this.drawVehicle(ctx, plow, snow, height, theme, time);
+    for (const plow of this.active) this.drawVehicle(ctx, plow, snow, height, theme, time, paint, cabin, trim);
   }
 
-  private drawVehicle(ctx: CanvasRenderingContext2D, plow: SnowPlow, snow: SnowEngine, height: number, theme: ThemePalette, time: number): void {
+  private drawVehicle(ctx: CanvasRenderingContext2D, plow: SnowPlow, snow: SnowEngine, height: number, theme: ThemePalette, time: number,
+    paint?: WinterReward, cabin?: WinterReward, trim?: WinterReward): void {
     ctx.save();
     ctx.translate(plow.x, snow.getSurfaceY(plow.x, height) + 1 - plow.laneOffset);
     if (plow.laneOffset > 0) ctx.globalAlpha *= 0.86;
-    groundShadow(ctx, 29, 0.35);
-    ctx.scale(plow.dir, 1);
+    groundShadow(ctx, 29 * VEHICLE_SCALE, 0.35);
+    ctx.scale(plow.dir * VEHICLE_SCALE, VEHICLE_SCALE);
     const slope = (snow.getSurfaceY(plow.x + plow.dir * 9, height) - snow.getSurfaceY(plow.x - plow.dir * 9, height)) / 18;
     ctx.rotate(Math.max(-0.19, Math.min(0.19, slope)));
     const bob = Math.sin(plow.wheelAngle * 1.6) * 0.38;
     ctx.translate(0, bob);
     const body = ctx.createLinearGradient(0, -28, 0, 0);
     body.addColorStop(0, '#D8E3E3');
-    body.addColorStop(0.57, COLORS[plow.id]);
+    body.addColorStop(0.57, paint?.color ?? COLORS[plow.id]);
     body.addColorStop(1, '#7996A0');
     ctx.fillStyle = body;
     ctx.beginPath();
@@ -300,11 +308,18 @@ export class PlowSystem {
     ctx.lineTo(-16, -5);
     ctx.quadraticCurveTo(-20, -5, -19, -9);
     ctx.fill();
-    ctx.fillStyle = '#F4E9C8';
+    ctx.fillStyle = cabin?.color ?? '#D6E6E9';
     ctx.beginPath();
-    ctx.roundRect(-7, -25, 12, 8, 2.5);
+    ctx.roundRect(cabin ? -9 : -7, -25, cabin ? 15 : 12, 8, cabin ? 3.4 : 2.5);
     ctx.fill();
+    ctx.strokeStyle = '#F2F5F3'; ctx.lineWidth = .8;
+    ctx.beginPath(); ctx.moveTo(-5, -23); ctx.lineTo(2, -23); ctx.stroke();
+    if (cabin) { ctx.strokeStyle = '#526E7F'; ctx.beginPath(); ctx.moveTo(-1, -25); ctx.lineTo(-1, -17); ctx.stroke(); }
+    ctx.fillStyle = '#FFF0BE';
     ctx.fillRect(15, -14, 4, 2.5);
+    ctx.fillStyle = 'rgba(255,224,158,.25)';
+    ctx.beginPath(); ctx.ellipse(20, -12.9, 5, 2.6, .08, 0, 2 * Math.PI); ctx.fill();
+    if (trim) { ctx.strokeStyle = trim.color; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-17,-10); ctx.lineTo(13,-10); ctx.stroke(); }
     ctx.fillStyle = plow.flash > 0 || (plow.mode === 'clear' && Math.sin(time * 7) > 0) ? '#FFF0B4' : '#D8AA72';
     ctx.beginPath();
     ctx.roundRect(-4, -33, 5, 4, [2, 2, 0, 0]);
@@ -325,6 +340,8 @@ export class PlowSystem {
     ctx.quadraticCurveTo(3, 6, 0, 3);
     ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = trim?.color ?? '#EDF3F0'; ctx.lineWidth = .9;
+    ctx.beginPath(); ctx.moveTo(0, -5); ctx.quadraticCurveTo(2, 0, 7, 3.8); ctx.stroke();
 
     if (plow.carriedSnow > 0) {
       const rise = 3 + Math.min(1, plow.carriedSnow / CAPACITY) * 10;

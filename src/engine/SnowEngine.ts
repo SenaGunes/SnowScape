@@ -32,6 +32,7 @@ export class SnowEngine {
   private lamps: readonly { x: number; y: number }[] = [];
   private flakes: Snowflake[] = [];
   private heightMap: Float64Array = new Float64Array(0);
+  private shelter = new Float32Array(0);
   private pendingSnow = 0;
   private width = 1280;
   private height = 720;
@@ -45,6 +46,15 @@ export class SnowEngine {
     const safeW = Math.max(320, Math.floor(width));
     const safeH = Math.max(240, Math.floor(height));
     const newCount = Math.ceil(safeW / BUCKET_PX) + 1;
+    if (this.shelter.length !== newCount || this.width !== safeW) {
+      this.shelter = Float32Array.from({ length: newCount }, (_, index) => {
+        const at = index * BUCKET_PX / safeW;
+        const buildings = [.12,.18,.27,.45,.54,.76,.83,.89];
+        const nearEdge = buildings.some((center) => Math.abs(at - center) < .055);
+        return .78 + snowDrift(index * BUCKET_PX, 37, 19) * .24 +
+          (nearEdge ? snowDrift(index * BUCKET_PX, 75, 23) * .50 : 0);
+      });
+    }
 
     if (this.heightMap.length === 0) {
       this.heightMap = new Float64Array(newCount);
@@ -238,7 +248,7 @@ export class SnowEngine {
     // Precipitation enters the physical layer independently of the visual flake budget.
     for (let i = 0; i < len; i++) {
       const drift = .55 + snowDrift(i * BUCKET_PX - windStrength * 2, 145, 13) * .90;
-      const added = dt * snowDensity / 100 * weather.accumulation * drift * .39;
+      const added = dt * snowDensity / 100 * weather.accumulation * drift * this.shelter[i] * .39;
       this.heightMap[i] = Math.min(MAX_SNOW_HEIGHT, this.heightMap[i] + added);
     }
     const diffusion = Math.min(0.24, dt * 5);

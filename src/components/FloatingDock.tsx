@@ -7,6 +7,10 @@ interface FloatingDockProps {
   snowReserve: number;
   runtime: SystemRuntimeState;
   settingsOpen: boolean;
+  treeOpen: boolean;
+  rewardsOpen: boolean;
+  onToggleTree: () => void;
+  onToggleRewards: () => void;
   onSpawnSnowball: () => void;
   onTogglePause: () => void;
   onToggleSettings: () => void;
@@ -17,6 +21,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   snowReserve,
   runtime,
   settingsOpen,
+  treeOpen, rewardsOpen, onToggleTree, onToggleRewards,
   onSpawnSnowball,
   onTogglePause,
   onToggleSettings
@@ -42,8 +47,24 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       </span>
 
       <button
+        type="button" className="dock-btn ornament-toggle" title="Ağaç süsleri" aria-label="Ağaç süsleri"
+        aria-expanded={treeOpen} onClick={onToggleTree}
+        style={{ background: treeOpen ? theme.uiAccent : theme.uiAccentSoft, color: treeOpen ? '#fff' : theme.uiText }}>
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <path d="M10 2 5 8h2l-4 5h14l-4-5h2L10 2Zm0 11v5" />
+        </svg>
+      </button>
+      <button
+        type="button" className="dock-btn winter-toggle" title="Kış koleksiyonu" aria-label="Kış koleksiyonu"
+        aria-expanded={rewardsOpen} onClick={onToggleRewards}
+        style={{ background: rewardsOpen ? theme.uiAccent : theme.uiAccentSoft, color: rewardsOpen ? '#fff' : theme.uiText }}>
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <path d="M3 7h14v10H3zM2 5h16v3H2zM10 5v12M10 5C4 6 5 1 8 2l2 3Zm0 0c6 1 5-4 2-3l-2 3Z" />
+        </svg>
+      </button>
+      <button
         type="button"
-        className="dock-btn"
+        className="dock-btn spawn-ball"
         style={{ background: theme.uiAccent, color: '#FFFFFF' }}
         onClick={onSpawnSnowball}
         title="Toplanan kardan yeni kar topu oluştur"
@@ -75,7 +96,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       >
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
           <path d="M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4" />
-        </svg> Ayarlar
+        </svg>
       </button>
     </div>
   );

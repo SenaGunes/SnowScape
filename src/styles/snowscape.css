@@ -99,27 +99,52 @@ body,
   z-index: 40;
 }
 
-.ornament-toggle, .ornament-panel {
+.ornament-panel {
   position: fixed;
-  left: 16px;
+  right: 18px;
   color: #435468;
   background: rgba(249, 247, 250, .91);
   border: 1px solid rgba(160, 163, 183, .35);
 }
 
-.ornament-toggle {
-  bottom: 18px;
-  z-index: 30;
-}
-
 .ornament-panel {
-  bottom: 59px;
+  bottom: 68px;
   width: min(280px, calc(100vw - 32px));
   max-height: calc(100vh - 76px);
   overflow: auto;
   padding: 13px;
   z-index: 41;
 }
+
+.ornament-panel, .settings-drawer { animation: winter-panel-in .18s ease-out both; }
+@keyframes winter-panel-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ornament-panel, .settings-drawer { animation: none; }
+}
+.winter-panel { width: min(342px, calc(100vw - 36px)); }
+.winter-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.winter-tabs button { padding: 4px 7px; font-size: 11px; }
+.winter-tabs [aria-pressed=true], .winter-reward[aria-pressed=true] { background: #dce8ed; border-color: #879eac; }
+.winter-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.winter-reward { display: flex; gap: 6px; text-align: left; align-items: center; font-size: 11px; min-height: 46px; }
+.winter-reward i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.winter-reward small { display: block; font-size: 9px; margin-top: 2px; }
+.winter-reward:disabled { color: #647283; background: rgba(230, 233, 241, .52); cursor: default; }
+.winter-reward:disabled i { opacity: .52; }
+.winter-target { display: flex; justify-content: space-between; align-items: center; gap: 7px; font-size: 12px; margin: 5px 0 9px; }
+.winter-target select { max-width: 60%; }
+.ball-menu { position: fixed; z-index: 46; display: flex; gap: 5px; padding: 5px; background: #f7f5fa; }
+.spawn-ball { order: -2; }
+.snow-reserve-badge { order: -3; }
+@media (max-width: 450px) {
+  .floating-dock { right: 8px; gap: 4px; padding-inline: 5px; }
+  .floating-dock .dock-btn { padding-inline: 8px; }
+}
+.customizer-popover .character-grid { gap: 5px; }
+.customizer-popover .character-grid .chip-btn { min-height: 58px; }
+.winter-color-row { display: flex; gap: 10px; justify-content: space-between; margin: 9px 0; }
+.winter-color-row label { display: flex; gap: 4px; align-items: center; font-size: 11px; }
+.winter-color-row input { width: 22px; height: 22px; padding: 1px; border: 0; background: transparent; }
 
 .ornament-panel p {
   font-size: 12px;
@@ -155,7 +180,7 @@ body,
   position: fixed;
   right: 18px;
   bottom: 68px;
-  width: 356px;
+  width: min(356px, calc(100vw - 36px));
   max-height: calc(100vh - 96px);
   overflow-y: auto;
   padding: 16px;

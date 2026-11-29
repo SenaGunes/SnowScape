@@ -1,5 +1,31 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.8.0 — Aşama 3.1
+
+Windows 10 x64, Electron 33.4.11, 1853 × 1080 çalışma alanı ve ölçek 1. Önceki sürüm yerel Git'te `v1.7.0` etiketi ve `6969d26` commit'iyle saklanıyor.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Tip denetimi ve motor | Geçti. 24/24 motor testi. Önceki kar kütlesi, kar topu, hava, görev sırası ve engel kurtarma senaryoları tekrar çalıştırıldı. |
+| Nadirlik ve kayıt | 10.000 eşit aralıklı girişte 4.500 yaygın, 3.000 nadir, 2.000 epik, 500 efsanevi sonuç. 56 benzersiz ödülün iki aşaması, tükenen nadirlikler, tekrar önleme ve geçersiz kayıt alanları sınandı. |
+| Kızak | Motor senaryosunda 480 plan üzerinden dört rota, dört farklı yükseklik, iki yön ve 0–3 hediye sayısının tamamı görüldü. Canlı koşuda iki hediye sabitlenerek yere iniş, sekme, açılma ve kızak çıkışı doğrulandı. |
+| Süs ve yeni ödüller | İki süs tıklama ve sürüklemeyle takıldı. Son dal yerleştirildiğinde kutlama oynadı. Tamamlanmış ağaçtan sonra bir kutu yeni koleksiyon içeriği kazandırdı. Gözlük, lamba, tilki, araç boyası ve kristal seçildi. Seçilen çevre içerikleri çizim ve simülasyon döngüsünde gözlendi, beş seçim yeniden açılışta geri geldi. |
+| Kar topu | Sağ tık menüsünden silme, fizik gövdesinin kaldırılması ve mevcut kardan adam kaydının korunması doğrulandı. |
+| Küreme | Araçlar devre dışıyken doğal derinlik farkı oluştu, devreye alındığında yoğun bölge temizlendi. Canlı sahnede iki araç sırayla görev yaptı ve iki kenardan çıkabildi. |
+| Yerleşim | Sahne 1366 × 768, 1600 × 900 ve 2560 × 1440 görünüm boyutlarında yeniden ölçeklendi. Kardan adam paneli 640 × 360 dahil üç boyutta kaydırılabildi. Sağ alt kontrol çubuğu ve koleksiyon paneli 320 × 360 dahil üç boyutta görünüm içinde kaldı. |
+| Kurulum | Mevcut Windows kurulumu Setup ile 1.8.0’a yükseltildi. Kurulum çıkış kodu 0, kullanıcı kayıt dosyasının özeti değişmedi. İki EXE 7-Zip bütünlük denetimini sıfır koduyla tamamladı ve birer arşiv uyarısı verdi. |
+| Windows entegrasyonu | Kurulu uygulama ve Portable geçici profilde açıldı ve yeniden açıldı. İkisi de önceki kardan adamı geri yükledi. Windows hedef sorgusu kontrol simgesini SnowScape’e, boş gökyüzünü alttaki ChatGPT penceresine ve görev çubuğunu Explorer’a yönlendirdi. |
+
+| Performans ölçümü | Okuma |
+| --- | --- |
+| Canlı sahne | Yoğun sahne örneklerinde 57,7–60,2 FPS (p95 17,6–22,0 ms). |
+| Kurulu EXE | Kısa açılış örneğinde 56,7 FPS (p95 17,3 ms). |
+| Portable | Kısa açılış örneğinde 59,9 FPS (p95 17,2 ms). |
+| Kurulu EXE kaynak tüketimi | Dört süreçte 361,2 MiB çalışma kümesi ve toplam sistem kapasitesine göre %13,3 CPU. Beş örnekte en yoğun GPU motoru ortalama %32,3, tepe %34,7. |
+| Duraklatma | Her iki EXE’de sıfır kare. |
+
+Görsel inceleme için canlı Electron görüntüleri `artifacts/` altına kaydedildi. Nadirlik oranları örnekleme olasılığını, performans değerleri kısa ölçüm pencerelerini ifade eder. Fiziksel çoklu monitör, Windows 11, uzun süreli bellek dayanıklılığı ve tüm aksesuar kombinasyonlarının tek tek görsel incelenmesi bu koşuya dahil edilmedi.
+
 ## 1.7.0 — Noel Baba, ağaç süsleri ve isteğe bağlı etkileşim
 
 Windows 10 x64 (19045), Electron 33.4.11, 1853 × 1080 çalışma alanı ve ölçek 1 kullanıldı. Aşama 2.1 sürümü yerel Git'te `v1.6.1` etiketiyle sabitlendi.

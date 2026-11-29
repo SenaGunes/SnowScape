@@ -343,8 +343,10 @@ async function checkScene(client) {
       window.qaSound = args[10];
       const before = this.sleigh;
       const result = updateLiving.apply(this, args);
+      if (!before && this.sleigh) this.sleigh.giftCount = 2; // deterministic integration fixture
       if (before && !this.sleigh) trace.sleighExit = true;
       if (this.sleigh) {
+        trace.sleighX = this.sleigh.x;
         const y = this.sleigh.y + this.flightLift(this.sleigh.phase);
         trace.heightRange[0] = Math.min(trace.heightRange[0], y);
         trace.heightRange[1] = Math.max(trace.heightRange[1], y);
@@ -423,11 +425,17 @@ async function checkScene(client) {
   })()`);
   let trace;
   let sceneCaptured = false;
+  let sleighCaptured = false;
   const animalCount = allAnimals ? 3 : 2;
   for (let i = 0; i < (allAnimals ? 240 : 132); i++) {
     await delay(500);
     trace = await client.evaluate('window.sceneTrace');
     const keys = trace.transitions.map(({ key }) => key);
+    if (!sleighCaptured && !trace.sleighExit && trace.sleighX > 600 && trace.sleighX < 1230 && env.SNOWSCAPE_QA_SLEIGH_SCREENSHOT) {
+      const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(env.SNOWSCAPE_QA_SLEIGH_SCREENSHOT, Buffer.from(data, 'base64'));
+      sleighCaptured = true;
+    }
     if (!sceneCaptured && keys.includes('0:clear') && process.env.SNOWSCAPE_QA_SCENE_SCREENSHOT) {
       await client.evaluate(`(() => {
         document.documentElement.style.background = '#A79BC2';
@@ -727,6 +735,11 @@ try {
       c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((value, index) => index % 4 === 3 && value > 0)) };
   })()`);
   assert.deepEqual(previews, { count: sceneCheck ? 22 : 21, drawn: true });
+  if (env.SNOWSCAPE_QA_CUSTOMIZER_SCREENSHOT) {
+    await client.evaluate("document.documentElement.style.background = '#a79bc2'");
+    const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(env.SNOWSCAPE_QA_CUSTOMIZER_SCREENSHOT, Buffer.from(data, 'base64'));
+  }
   if (sceneCheck) {
     const hat = await client.evaluate(`(async () => {
       const { SnowmanSystem } = await import('/src/engine/SnowmanRenderer.ts');
@@ -795,14 +808,35 @@ try {
   await waitForRenderer(client, `[...document.querySelectorAll('.customizer-popover .chip-btn')].some((button) =>
     button.textContent.trim() === 'Uykulu' && button.getAttribute('aria-pressed') === 'true')`);
   assert.equal((await client.evaluate('window.snowscape.loadState()')).snowmen[0].customization.face, 'sleepy');
-  await client.evaluate("document.querySelector('.floating-dock button').click(); true");
+  if (celebrationCheck) await client.evaluate(`(async () => {
+    const { PhysicsWorld } = await import('/src/engine/PhysicsWorld.ts');
+    const spawn = PhysicsWorld.prototype.spawnBall;
+    PhysicsWorld.prototype.spawnBall = function (...args) {
+      window.qaPhysics = this;
+      window.qaBall = spawn.apply(this,args);
+      return window.qaBall;
+    };
+  })()`);
+  await client.evaluate("document.querySelector('.spawn-ball').click(); true");
   await waitForRenderer(client, "document.querySelector('.snow-reserve-badge').textContent.trim() === '40'");
   assert.equal((await client.evaluate('window.snowscape.loadState()')).snowReserve, 40);
   if (celebrationCheck) {
+    await client.evaluate(`(() => {
+      const { x, y } = window.qaBall.body.position;
+      document.querySelector('.snowscape-root').dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y
+      }));
+    })()`);
+    await waitForRenderer(client, "Boolean(document.querySelector('.ball-menu'))");
+    await client.evaluate("document.querySelector('.ball-menu .chip-btn').click()");
+    await waitForRenderer(client, "window.qaPhysics.getBalls().length === 0 && !document.querySelector('.ball-menu')");
+    assert.equal(await client.evaluate("(async()=> (await window.snowscape.loadState()).snowmen.length)()"), 1);
+    console.log('Live loose ball deletion: physics body removed; saved snowman retained');
     await client.evaluate(`(async () => {
       const saved = await window.snowscape.loadState();
       const unlocked = Array.from({ length: 12 }, (_, index) => index);
-      return window.snowscape.saveState({ ...saved, ornaments: { unlocked, placed: [...unlocked.slice(0, 11), null] } });
+      return window.snowscape.saveState({ ...saved, ornaments: { unlocked, placed: [...unlocked.slice(0, 11), null] },
+        winterCollection: { unlocked: ['glasses','lamp','fox','paint','crystal'], active: {} } });
     })()`);
     await client.send('Page.reload');
     await delay(1700);
@@ -832,6 +866,81 @@ try {
     await client.send('Input.dispatchMouseEvent', { x: last.x, y: last.y, type: 'mouseReleased', button: 'left', clickCount: 1 });
     await waitForRenderer(client, "window.finishedTree === 12 && window.celebrationSparkles >= 24");
     console.log('Live celebration: 12 placed ornaments, 24 sparkle particles');
+    await client.evaluate(`(async () => {
+      const { LivingWorld } = await import('/src/engine/LivingWorld.ts');
+      const { PlowSystem } = await import('/src/engine/PlowSystem.ts');
+      const { SceneRenderer } = await import('/src/engine/SceneRenderer.ts');
+      const update = LivingWorld.prototype.update;
+      LivingWorld.prototype.update = function (...args) {
+        const result = update.apply(this,args);
+        window.qaSelectedEffects ??= {};
+        if (this.critters.some((animal) => animal.kind === 'fox' && animal.color)) window.qaSelectedEffects.fox = true;
+        if (!window.qaRewardGift) {
+          this.gifts.drop(innerWidth * .57, innerHeight - 72, 0);
+          window.qaRewardGift = this.gifts.boxes.at(-1);
+        }
+        if (args[11]?.kind === 'fox' && !window.qaRewardDrift) {
+          window.qaRewardDrift = true;
+          for (let x = innerWidth * .84; x < innerWidth * .94; x += 8) args[5].addSnowAt(x, 12, 18);
+        }
+        return result;
+      };
+      const draw = PlowSystem.prototype.draw;
+      PlowSystem.prototype.draw = function (...args) {
+        if (args[5]?.kind === 'paint' && this.getPlows().length) window.qaSelectedEffects.paint = true;
+        return draw.apply(this,args);
+      };
+      const village = SceneRenderer.prototype.drawForeground;
+      SceneRenderer.prototype.drawForeground = function (...args) {
+        if (args[6]?.kind === 'lamp') window.qaSelectedEffects.lamp = true;
+        if (args[7]?.kind === 'crystal') window.qaSelectedEffects.crystal = true;
+        return village.apply(this,args);
+      };
+    })()`);
+    await waitForRenderer(client, "window.qaRewardGift?.phase === 'landed'");
+    await client.evaluate(`(() => {
+      const {x,y} = window.qaRewardGift;
+      document.querySelector('.snowscape-root').dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, button: 0, clientX: x, clientY: y
+      }));
+    })()`);
+    await waitForRenderer(client, "(async()=> (await window.snowscape.loadState()).winterCollection.unlocked.length === 6)()");
+    const reward = await client.evaluate('window.qaRewardGift.reveal');
+    assert.ok(reward && reward.length > 0);
+    await client.evaluate("document.querySelector('.winter-toggle').click()");
+    for (const [index, item] of ['glasses','lamp','fox','paint','crystal'].entries()) {
+      await waitForRenderer(client, "document.querySelectorAll('.winter-tabs button').length === 5");
+      await client.evaluate(`document.querySelectorAll('.winter-tabs button')[${index}].click()`);
+      await waitForRenderer(client, `Boolean(document.querySelector('[data-reward="${item}"]:not(:disabled)'))`);
+      await client.evaluate(`document.querySelector('[data-reward="${item}"]').click()`);
+      await waitForRenderer(client, `document.querySelector('[data-reward="${item}"]').getAttribute('aria-pressed') === 'true'`);
+    }
+    const active = await client.evaluate('(async()=> window.snowscape.loadState())()');
+    assert.deepEqual(active.winterCollection.active, { village: 'lamp', animal: 'fox', paint: 'paint', tree: 'crystal' });
+    assert.equal(active.snowmen[0].customization.cosmetics.glasses, 'glasses');
+    await waitForRenderer(client, "['fox','paint','lamp','crystal'].every((id)=>window.qaSelectedEffects[id])");
+    console.log('Live collection: reward', reward, 'and five slots equipped');
+    for (const [width, height] of [[320, 360],[1366,768],[2560,1440]]) {
+      await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await delay(220);
+      assert.equal(await client.evaluate(`['.floating-dock','.winter-panel'].every((selector) => {
+        const rect = document.querySelector(selector).getBoundingClientRect();
+        return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+      })`), true, width + 'x' + height);
+    }
+    await client.send('Emulation.clearDeviceMetricsOverride');
+    await client.evaluate("window.dispatchEvent(new Event('resize'))");
+    await delay(300);
+    await client.send('Page.reload');
+    await delay(1250);
+    const loaded = await client.evaluate('(async()=> window.snowscape.loadState())()');
+    assert.deepEqual(loaded.winterCollection, active.winterCollection);
+    assert.equal(loaded.snowmen[0].customization.cosmetics.glasses, 'glasses');
+    await client.evaluate("document.querySelector('.winter-toggle').click()");
+    if (env.SNOWSCAPE_QA_SCREENSHOT) {
+      await client.evaluate("document.documentElement.style.background = '#a79bc2'");
+      await delay(350);
+    }
   }
   if (process.env.SNOWSCAPE_QA_SCREENSHOT) {
     const { data } = await client.send('Page.captureScreenshot', { format: 'png' });

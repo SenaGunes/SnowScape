@@ -2,7 +2,7 @@
 
 SnowScape, Windows 10 ve 11 için etkileşimli bir masaüstü kış dünyasıdır. Şeffaf pencere birincil ekranın çalışma alanına yerleşir. Karla, karakterlerle ve kontrol panelleriyle etkileşime geçebilirsiniz. Boş alanlar, tıklamaları Windows’a geçirir.
 
-## v1.7.0 özellikleri
+## v1.8.0 özellikleri
 
 - Masaüstünün altında katmanlı karlı tepeler, asimetrik orman kümeleri, yaşayan ahşap evler, doğal köy meydanı ve demiryolu. Beş tema, sahne opaklığı ve özel arka plan desteği.
 - Ön ve arka plan kar yağışı, düzensiz kar örtüsü, yoğun kar bölgelerine sırayla giden ve kullanılabilir yığınlar oluşturan küreme araçları.
@@ -11,6 +11,9 @@ SnowScape, Windows 10 ve 11 için etkileşimli bir masaüstü kış dünyasıdı
 - Yaşayan köyde bağımsız pencere ışıkları, rüzgâra duyarlı baca dumanı, veranda, odunluk, posta kutusu, bahçe, kuş evi ve yemlik ayrıntıları.
 - Meydanın önüne düşen Noel Baba hediyeleri ağaç süsleri, mevcut kardan adam ödülleri ve kar rezervi kazandırır.
 - **Ağaç süsleri** panelinden bir süs seçip çamın işaretli bir dalına tıklayın veya süsü dala sürükleyin. Altı türden toplam 12 süs ve yerleşimleri kaydedilir. Ağaç dolduğunda sıcak ışıklar yanar.
+- Sağ alttaki çam, hediye ve ayar simgeleri ilgili panelleri açar. Ağaç tamamlanınca yeni hediyeler **Kış koleksiyonu** için kardan adam, köy, hayvan, araç ve ağaç stilleri verir. Bir kilidi açık karta tıklayarak öğeyi kullanabilir veya tekrar tıklayarak kaldırabilirsiniz. Hayvan seçimi sonraki gelişe uygulanır.
+- İlk 28 tasarım toplandığında 28 alternatif renk ve desen açılır. Çekiliş ağırlıkları yaygın %45, nadir %30, epik %20, efsanevi %5’tir. Bir sınıftaki ödüller bitince ağırlıklar elde kalmış sınıflar arasında paylaşılır.
+- Gevşek bir kar topuna sağ tıklayın ve **Kar topunu sil** seçeneğine basın. Topun karı zemine döner.
 - Canlı dünyada mevcut Noel Baba, tren ve hediyelere ek olarak dallara konan küçük kuşlar ile zemine basıp iz bırakan tavşan ve geyikler bulunur.
 - Görünüm, Kar ve Fizik, Çevre ve Canlı Dünya, Ses ve Sistem kategorileri. Sistem tepsisi kontrolleri, 30/60 FPS seçimi ve düşük güç modu.
 
@@ -24,8 +27,8 @@ Küreme araçları yoğun kar bölgelerine sırayla gider. Bir aracın rotasınd
 
 Windows x64 için sürüm çıktıları `release/` dizinindedir.
 
-- `SnowScape-Setup-1.7.0-x64.exe` ile kurulum yapılır.
-- `SnowScape-Portable-1.7.0-x64.exe` doğrudan çalıştırılır.
+- `SnowScape-Setup-1.8.0-x64.exe` ile kurulum yapılır.
+- `SnowScape-Portable-1.8.0-x64.exe` doğrudan çalıştırılır.
 
 Ayarlar, kardan adamlar, kar rezervi ve süs koleksiyonu Electron kullanıcı verisi dizinindeki `snowscape-state.json` dosyasında tutulur. Eski kayıtlar boş bir süs koleksiyonuyla açılır. Önceden kaydedilmiş sahne opaklığı yüklenir. Yeni profiller yüzde 72 opaklıkla açılır ve Görünüm kategorisinden ayarlanabilir. Özel arka plan yalnızca SnowScape içinde gösterilir.
 

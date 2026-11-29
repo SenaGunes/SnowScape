@@ -1,5 +1,13 @@
 # Değişiklik Günlüğü
 
+## [1.8.0] — Aşama 3.1
+
+- Noel Baba ve geyikler dört farklı uçuş rotasında iki yönde ilerler. Bir geçişte sıfır ile üç arasında hediye bırakabilir. Kızak, sakal, çuval, koşu ve parıltılar yeniden işlendi.
+- Meydan çamı yaklaşık %20 yükseltildi ve alt dallar genişletildi. Kayıtlı süsler dal kimlikleriyle yerinde kalır. Açılan hediyeler içerik adını gösterir, her yerleştirmede küçük bir parıltı çıkar.
+- Ağaç tamamlanınca beş kategoride 28 benzersiz stil ve ikinci paletten 28 varyant kazanılabilir. Koleksiyon ve etkin seçimler eski kayıtlarla uyumlu biçimde kaydedilir.
+- Sağ alt kontrol çubuğuna ağaç ve koleksiyon simgeleri eklendi. Kardan adam önizlemelerinde boyun ve el bağlantıları düzenlendi, renk seçenekleri genişletildi.
+- Araçlar %10 büyütüldü. Yaklaşma, dönüş, bıçak alanı ve çizim aynı ölçeği kullanır. Karın doğal birikim dağılımı güncellendi. Kar topu sağ tık menüsünden silinebilir ve karı zemine döner.
+
 ## [1.7.0]
 
 - Noel Baba’nın kıyafeti, sakalı, çuvalı, ahşap kızak ve geyik koşusu yeniden çizildi. Kızak uçuş sırasında meydanın önüne en fazla iki hediye bırakır.

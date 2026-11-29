@@ -1,4 +1,4 @@
-export type ParticleKind = 'snow-puff' | 'smoke' | 'chimney-smoke' | 'sparkle' | 'confetti';
+export type ParticleKind = 'snow-puff' | 'smoke' | 'chimney-smoke' | 'sparkle' | 'confetti' | 'glint';
 
 interface Particle {
   x: number;
@@ -41,16 +41,18 @@ export class ParticleSystem {
       this.particles.push({
         x,
         y,
-        vx: smoke ? (Math.random() - 0.5) * 10 : Math.cos(angle) * speed,
+        vx: kind === 'glint' ? Math.cos(angle) * 9 : smoke ? (Math.random() - 0.5) * 10 : Math.cos(angle) * speed,
         vy:
-          chimneySmoke ? -(11 + Math.random() * 9)
+          kind === 'glint' ? 4
+          : chimneySmoke ? -(11 + Math.random() * 9)
           : smoke
             ? -(14 + Math.random() * 14)
             : kind === 'sparkle'
               ? -Math.abs(Math.sin(angle) * speed) - 10
               : Math.sin(angle) * speed - 18,
         radius:
-          smoke
+          kind === 'glint' ? .65 + Math.random() * 1.2
+          : smoke
             ? 1.6 + Math.random() * 2.2
             : kind === 'confetti'
               ? 3 + Math.random() * 2.5
@@ -117,7 +119,7 @@ export class ParticleSystem {
       const chimney = p.kind === 'chimney-smoke';
       const smoke = chimney || p.kind === 'smoke';
       const alpha = chimney ? Math.min(1, p.life / .24) * (1 - progress) ** 1.45 * .14
-        : (1 - progress) * (smoke ? .17 : .88);
+        : (1 - progress) * (smoke ? .17 : p.kind === 'glint' ? .35 : .88);
       ctx.globalAlpha = Math.max(0, alpha);
       ctx.fillStyle = p.color;
 
@@ -125,7 +127,7 @@ export class ParticleSystem {
         const r = p.radius * 1.4;
         const halfWidth = chimney ? r * (1 + progress * .35) : r;
         ctx.drawImage(this.getSmokeStamp(ctx), p.x - halfWidth, p.y - r, halfWidth * 2, r * 2);
-      } else if (p.kind === 'sparkle') {
+      } else if (p.kind === 'sparkle' || p.kind === 'glint') {
         ctx.beginPath();
         const r = p.radius;
         ctx.moveTo(p.x, p.y - r * 1.5);

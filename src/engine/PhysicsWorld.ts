@@ -289,7 +289,8 @@ export class PhysicsWorld {
     }
   }
 
-  public draw(ctx: CanvasRenderingContext2D, theme: ThemePalette, stackPreview: StackPreview | null, snow: SnowEngine): void {
+  public draw(ctx: CanvasRenderingContext2D, theme: ThemePalette, stackPreview: StackPreview | null, snow: SnowEngine,
+    selectedId?: string | null): void {
     if (stackPreview) {
       ctx.save();
       ctx.strokeStyle = theme.uiAccent;
@@ -325,6 +326,10 @@ export class PhysicsWorld {
       ctx.translate(snap ? x + (snap.snapX - x) * 0.26 : x, snap ? y + (snap.snapY - y) * 0.26 : y);
 
       drawPackedSnow(ctx, 0, 0, r, theme, ball.rollAngle);
+      if (ball.id === selectedId) {
+        ctx.strokeStyle = theme.uiAccent; ctx.lineWidth = 1.6; ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.arc(0, 0, r + 4, 0, Math.PI * 2); ctx.stroke();
+      }
       ctx.restore();
     }
   }

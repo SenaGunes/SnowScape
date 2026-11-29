@@ -1,16 +1,23 @@
 import { ORNAMENT_KINDS } from '../../shared/ornaments';
+import type { WinterReward } from '../../shared/winterCollection';
 
-export function drawOrnament(ctx: CanvasRenderingContext2D, id: number, x: number, y: number, scale = 1): void {
-  const kind = ORNAMENT_KINDS[id % ORNAMENT_KINDS.length];
+export function drawOrnament(ctx: CanvasRenderingContext2D, id: number, x: number, y: number, scale = 1,
+  reward?: WinterReward): void {
+  const original = ORNAMENT_KINDS[id % ORNAMENT_KINDS.length];
+  const applies = reward && (reward.kind === original || (original === 'ball' && reward.kind === 'crystal'));
+  const kind = applies ? reward.kind : original;
   const warm = id < ORNAMENT_KINDS.length;
-  const rose = warm ? '#D58F9D' : '#AAB7DA';
+  const rose = applies ? reward.color : warm ? '#D58F9D' : '#AAB7DA';
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.fillStyle = '#E8BC73';
-  if (kind === 'ball') {
+  ctx.fillStyle = applies ? reward.color : '#E8BC73';
+  if (kind === 'crystal') {
+    ctx.beginPath(); ctx.moveTo(0,-7); ctx.lineTo(4,-1); ctx.lineTo(0,7); ctx.lineTo(-4,-1); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#F9F1FA'; ctx.beginPath(); ctx.moveTo(0,-7); ctx.lineTo(0,7); ctx.lineTo(-4,-1); ctx.closePath(); ctx.fill();
+  } else if (kind === 'ball') {
     ctx.fillRect(-1.4, -6, 2.8, 2);
     ctx.fillStyle = rose;
     ctx.beginPath(); ctx.arc(0, .2, 4.4, 0, Math.PI * 2); ctx.fill();
@@ -28,7 +35,7 @@ export function drawOrnament(ctx: CanvasRenderingContext2D, id: number, x: numbe
     ctx.strokeStyle = '#739087'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(-8, -3); ctx.quadraticCurveTo(0, 5, 8, -3); ctx.stroke();
     for (const [dx, dy] of [[-6, 0], [-2, 2], [2, 2], [6, 0]]) {
-      ctx.fillStyle = dx % 3 ? '#FFE39B' : '#F1B8AD';
+      ctx.fillStyle = dx % 3 ? '#FFE39B' : applies ? reward.color : '#F1B8AD';
       ctx.beginPath(); ctx.ellipse(dx, dy, 1.25, 1.7, 0, 0, Math.PI * 2); ctx.fill();
     }
   } else if (kind === 'bell') {
@@ -42,7 +49,7 @@ export function drawOrnament(ctx: CanvasRenderingContext2D, id: number, x: numbe
     ctx.strokeStyle = '#FFF4E5'; ctx.lineWidth = 2.8; ctx.stroke(cane);
     ctx.strokeStyle = rose; ctx.setLineDash([1.1, 2.2]); ctx.stroke(cane);
   } else {
-    ctx.fillStyle = warm ? '#FFE1A1' : '#FFF0CE';
+    ctx.fillStyle = applies ? reward.color : warm ? '#FFE1A1' : '#FFF0CE';
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
       const angle = i * Math.PI / 5 - Math.PI / 2;

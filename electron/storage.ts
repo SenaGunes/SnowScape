@@ -1,6 +1,7 @@
 import { WEATHER_MODES } from '../shared/weather';
 import { sanitizeGiftRewards } from '../shared/giftRewards';
 import { sanitizeOrnaments } from '../shared/ornaments';
+import { sanitizeSnowmanRewards, sanitizeWinterCollection } from '../shared/winterCollection';
 import { MAX_SNOW_RESERVE } from '../shared/types';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,7 +55,7 @@ function sanitizeSettings(raw: Partial<SnowScapeSettings> | undefined): SnowScap
   };
 }
 
-function sanitizeSnowmen(raw: unknown): SnowmanData[] {
+function sanitizeSnowmen(raw: unknown, unlocked: readonly string[]): SnowmanData[] {
   if (!Array.isArray(raw)) return [];
   const result: SnowmanData[] = [];
   for (const item of raw.slice(0, 24)) {
@@ -76,7 +77,10 @@ function sanitizeSnowmen(raw: unknown): SnowmanData[] {
         face: c.face ?? 'classic',
         outfit: c.outfit ?? 'none',
         outfitColor: typeof c.outfitColor === 'string' ? c.outfitColor : '#E8B4C8',
-        accessory: c.accessory ?? 'none'
+        accessory: c.accessory ?? 'none',
+        ...(c.cosmetics ? { cosmetics: sanitizeSnowmanRewards(c.cosmetics, unlocked) } : {}),
+        ...(c.buttonColor && /^#[0-9a-f]{6}$/i.test(c.buttonColor) ? { buttonColor: c.buttonColor } : {}),
+        ...(c.accessoryColor && /^#[0-9a-f]{6}$/i.test(c.accessoryColor) ? { accessoryColor: c.accessoryColor } : {})
       },
       createdAt: typeof obj.createdAt === 'number' ? obj.createdAt : Date.now()
     });
@@ -97,6 +101,7 @@ export function loadPersistedState(): SnowScapeState {
     const rawText = fs.readFileSync(filePath, 'utf-8');
     const parsed = JSON.parse(rawText) as Partial<SnowScapeState>;
     const settings = sanitizeSettings(parsed.settings);
+    const winterCollection = sanitizeWinterCollection(parsed.winterCollection);
     if (settings.customWallpaperPath && !fs.existsSync(settings.customWallpaperPath)) {
       settings.customWallpaperPath = null;
       settings.customWallpaperUrl = null;
@@ -104,7 +109,8 @@ export function loadPersistedState(): SnowScapeState {
     return {
       version: 1,
       settings,
-      snowmen: sanitizeSnowmen(parsed.snowmen),
+      snowmen: sanitizeSnowmen(parsed.snowmen, winterCollection.unlocked),
+      winterCollection,
       giftRewards: sanitizeGiftRewards(parsed.giftRewards),
       ornaments: sanitizeOrnaments(parsed.ornaments),
       snowReserve: typeof parsed.snowReserve === 'number' ? clamp(parsed.snowReserve, 0, MAX_SNOW_RESERVE) : DEFAULT_STATE.snowReserve
@@ -120,10 +126,12 @@ export function savePersistedState(state: SnowScapeState): boolean {
   const tmpPath = `${filePath}.tmp`;
   try {
     fs.mkdirSync(dir, { recursive: true });
+    const winterCollection = sanitizeWinterCollection(state.winterCollection);
     const sanitized: SnowScapeState = {
       version: 1,
       settings: sanitizeSettings(state.settings),
-      snowmen: sanitizeSnowmen(state.snowmen),
+      snowmen: sanitizeSnowmen(state.snowmen, winterCollection.unlocked),
+      winterCollection,
       giftRewards: sanitizeGiftRewards(state.giftRewards),
       ornaments: sanitizeOrnaments(state.ornaments),
       snowReserve: clamp(Number(state.snowReserve) || 0, 0, MAX_SNOW_RESERVE)

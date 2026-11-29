@@ -4,6 +4,7 @@ import { TreeSnow, landscapeBand, type WinterTree } from './TreeSnow';
 import type { ThemePalette } from '../themes/themes';
 import { groundShadow, railY } from './winterArt';
 import { drawOrnament } from './ornamentArt';
+import type { WinterReward } from '../../shared/winterCollection';
 
 type Building = 'cabin' | 'chalet' | 'house' | 'station';
 
@@ -428,11 +429,11 @@ export class SceneRenderer {
     ctx.fillStyle = theme.snowFill; ctx.fillRect(-72, -3, 15, 1.5); ctx.fillRect(-22, -3, 16, 1.5);
     ctx.restore();
 
-    const pineScale = 1.28 * 1.4;
+    const pineScale = 1.28 * 1.4 * 1.2;
     ctx.save();
     ctx.translate(12, 0);
     groundShadow(ctx, 44, .23);
-    ctx.scale(pineScale * 1.07, pineScale);
+    ctx.scale(pineScale * 1.11, pineScale);
     this.paintTree(ctx, theme, .57, 2);
     ctx.restore();
     for (const [bx, by, angle] of [[61, -4, -.06], [82, 12, .09]]) {
@@ -451,7 +452,7 @@ export class SceneRenderer {
     this.plazaOrnamentSlots = [[0,-75,0], [-6,-62,0], [6,-58,0], [1,-49,1], [-12,-46,1], [13,-42,1],
       [-6,-35,2], [6,-34,2], [-21,-25,2], [-9,-22,2], [8,-21,2], [21,-26,2]]
       .map(([dx, dy, branch]) => ({
-        x: x + (12 + dx * 1.4 * 1.07) * scale, y: y + dy * 1.4 * scale, branch
+        x: x + (12 + dx * 1.4 * 1.2 * 1.11) * scale, y: y + dy * 1.4 * 1.2 * scale, branch
       }));
   }
 
@@ -461,7 +462,7 @@ export class SceneRenderer {
       stamp.width = stamp.height = 40;
       const paint = stamp.getContext('2d')!;
       const glow = paint.createRadialGradient(20, 20, 1, 20, 20, 19);
-      glow.addColorStop(0, 'rgba(255,221,144,.70)');
+      glow.addColorStop(0, 'rgba(255,203,120,.76)');
       glow.addColorStop(1, 'rgba(255,196,92,0)');
       paint.fillStyle = glow; paint.fillRect(0, 0, 40, 40);
       this.windowGlowStamp = stamp;
@@ -542,12 +543,16 @@ export class SceneRenderer {
     ctx.restore();
   }
 
-  private drawLamp(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number): void {
+  private drawLamp(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, color = '#77878C'): void {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
     groundShadow(ctx, 9, .15);
-    ctx.fillStyle = '#77878C';
+    ctx.save(); ctx.scale(1, .32);
+    const reflection = ctx.createRadialGradient(0, 9, 1, 0, 9, 16);
+    reflection.addColorStop(0, 'rgba(255,198,109,.30)'); reflection.addColorStop(1, 'rgba(255,223,159,0)');
+    ctx.fillStyle = reflection; ctx.fillRect(-16, -7, 32, 32); ctx.restore();
+    ctx.fillStyle = color;
     ctx.fillRect(-.85, -18, 1.7, 19);
     ctx.fillRect(-3.5, -21, 7, 6);
     const glow = ctx.createRadialGradient(0, -18, 1, 0, -18, 13);
@@ -736,13 +741,25 @@ export class SceneRenderer {
   }
 
   public drawForeground(ctx: CanvasRenderingContext2D, opacity: number, theme: ThemePalette, snow: SnowEngine,
-    placed: readonly (number | null)[] = [], showSlots = false): void {
+    placed: readonly (number | null)[] = [], showSlots = false, village?: WinterReward, treeReward?: WinterReward): void {
     if (!this.enabled) return;
     ctx.save();
     ctx.globalAlpha = this.sceneryAlpha(opacity);
     ctx.drawImage(this.foreground, 0, this.layerTop);
     this.installedOrnaments = 0;
     const complete = placed.length > 0 && placed.every((id) => id !== null);
+    this.drawVillageWindows(ctx);
+    const top = this.plazaOrnamentSlots[0];
+    if (top) {
+      const scale = (this.plazaOrnamentSlots[1].y - top.y) / (13 * 1.4 * 1.2);
+      const ground = top.y + 75 * 1.4 * 1.2 * scale;
+      if (complete && this.windowGlowStamp) {
+        ctx.save(); ctx.globalAlpha *= .25;
+        ctx.drawImage(this.windowGlowStamp, top.x - 55 * scale, ground - 9 * scale, 110 * scale, 28 * scale);
+        ctx.restore();
+      }
+      if (village) this.drawVillageReward(ctx, village, top.x + 40 * scale, ground + 10 * scale, scale, theme);
+    }
     this.plazaOrnamentSlots.forEach((point, index) => {
       const id = placed[index];
       if (id != null) {
@@ -751,13 +768,12 @@ export class SceneRenderer {
           ctx.fillStyle = 'rgba(255,213,123,.36)';
           ctx.beginPath(); ctx.arc(point.x, point.y, 5.4 + Math.sin(this.elapsed * 2 + index) * 1.4, 0, Math.PI * 2); ctx.fill();
         }
-        drawOrnament(ctx, id, point.x, point.y, .85);
+        drawOrnament(ctx, id, point.x, point.y, .85, treeReward);
       } else if (showSlots) {
         ctx.strokeStyle = '#FFF1CE'; ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.arc(point.x, point.y, 3.6, 0, Math.PI * 2); ctx.stroke();
       }
     });
-    this.drawVillageWindows(ctx);
     for (const roof of this.roofSnow.roofs) {
       if (roof.mass < 2) continue;
       ctx.strokeStyle = theme.snowHighlight;
@@ -792,6 +808,43 @@ export class SceneRenderer {
         ctx.ellipse(x, y, radius, radius * .82, .15, 0, Math.PI * 2);
       }
       ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawVillageReward(ctx: CanvasRenderingContext2D, reward: WinterReward, x: number, y: number,
+    scale: number, theme: ThemePalette): void {
+    if (reward.kind === 'lamp') {
+      this.drawLamp(ctx, x, y, 1.15 * scale, reward.color);
+      return;
+    }
+    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+    groundShadow(ctx, 21, .23);
+    ctx.fillStyle = reward.color;
+    if (reward.kind === 'bench') {
+      ctx.fillRect(-13, -12, 26, 4); ctx.fillRect(-13, -6, 26, 3);
+      ctx.fillRect(-9, -9, 2, 9); ctx.fillRect(7, -9, 2, 9);
+      ctx.fillStyle = theme.snowHighlight; ctx.fillRect(-13, -6, 26, 1.5);
+    } else if (reward.kind === 'fence') {
+      ctx.fillRect(-15, -10, 30, 2); ctx.fillRect(-15, -5, 30, 2);
+      for (const at of [-13,-4,5,13]) { ctx.beginPath(); ctx.roundRect(at, -14, 2, 14, 1); ctx.fill(); }
+    } else if (reward.kind === 'birdhouse' || reward.kind === 'feeder') {
+      ctx.fillRect(-1, -24, 2, 24); ctx.fillRect(-6, -27, 12, reward.kind === 'birdhouse' ? 8 : 3);
+      ctx.strokeStyle = theme.snowHighlight; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-8, -28); ctx.lineTo(0, -34); ctx.lineTo(8, -28); ctx.stroke();
+      ctx.fillStyle = '#5E6D72'; ctx.beginPath(); ctx.arc(0, -24, 1.8, 0, 2 * Math.PI); ctx.fill();
+    } else if (reward.kind === 'garden') {
+      for (const [dx, dy, radius] of [[-10,-3,6],[0,-5,8],[11,-3,5]]) {
+        ctx.fillStyle = reward.color; ctx.beginPath(); ctx.ellipse(dx, dy, radius, radius * .65, 0, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = theme.snowHighlight; ctx.beginPath(); ctx.ellipse(dx, dy - 3, radius * .7, 1.5, 0, 0, 2 * Math.PI); ctx.fill();
+      }
+    } else {
+      ctx.fillRect(-15, -21, 2, 21); ctx.fillRect(13, -22, 2, 22);
+      ctx.strokeStyle = reward.color; ctx.beginPath(); ctx.moveTo(-14, -20); ctx.quadraticCurveTo(0, -8, 14, -21); ctx.stroke();
+      for (let i = -2; i <= 2; i++) {
+        const at = i * 5; const height = -14 - i * i;
+        ctx.fillStyle = '#FFE09F'; ctx.beginPath(); ctx.ellipse(at, height, 1.7, 2.4, 0, 0, 2 * Math.PI); ctx.fill();
+      }
     }
     ctx.restore();
   }

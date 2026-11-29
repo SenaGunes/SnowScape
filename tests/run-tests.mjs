@@ -8,6 +8,64 @@ import { createSnowmanFromBalls, findStackTarget } from '../src/engine/stacking.
 import { THEMES } from '../src/themes/themes.ts';
 import { DEFAULT_STATE } from '../shared/types.ts';
 import { ORNAMENT_COUNT, placeOrnament, sanitizeOrnaments, unlockOrnament } from '../shared/ornaments.ts';
+import { rollWinterReward, sanitizeWinterCollection, sanitizeSnowmanRewards, WINTER_REWARDS, REWARD_WEIGHTS } from '../shared/winterCollection.ts';
+import { planSleighFlight } from '../shared/sleighRoutes.ts';
+
+test('Winter reward rarity totals, two palettes, missing tiers, and selection validation', () => {
+  const counts = [0, 0, 0, 0];
+  for (let i = 0; i < 10000; i++) counts[rollWinterReward([], () => (i + .5) / 10000).tier]++;
+  assert.deepEqual(counts, REWARD_WEIGHTS.map((weight) => weight * 100));
+  const unlocked = [];
+  for (const _ of WINTER_REWARDS) {
+    const item = rollWinterReward(unlocked, () => .34);
+    assert.ok(item && !unlocked.includes(item.id));
+    assert.equal(item.variant, unlocked.length >= WINTER_REWARDS.length / 2);
+    unlocked.push(item.id);
+  }
+  assert.equal(rollWinterReward(unlocked), undefined);
+  assert.deepEqual(sanitizeWinterCollection(undefined), { unlocked: [], active: {} });
+  assert.deepEqual(sanitizeWinterCollection({ unlocked: ['lamp','lamp','hat','foo'], active: { village: 'lamp', hat: 'hat', animal: 'bird' } }),
+    { unlocked: ['lamp','hat'], active: { village: 'lamp' } });
+  assert.deepEqual(sanitizeSnowmanRewards({ hat: 'hat', pattern: 'lamp', strange: 'hat' }, ['hat','lamp']), { hat: 'hat' });
+});
+
+test('Sleigh flight varies routes, elevations, travel directions, timing and gift count', () => {
+  let seed = 1500;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const routes = new Set(), heights = new Set(), dirs = new Set(), drops = new Set();
+  let previous = -1;
+  for (let i = 0; i < 480; i++) {
+    const flight = planSleighFlight(previous, random);
+    assert.notEqual(flight.route, previous);
+    assert.ok(flight.cooldown >= 43 && flight.cooldown < 77);
+    previous = flight.route;
+    routes.add(previous); heights.add(flight.height); dirs.add(flight.direction); drops.add(flight.gifts);
+  }
+  assert.deepEqual([routes.size, heights.size, dirs.size, drops.size], [4, 4, 2, 4]);
+});
+
+test('Snow develops natural concentrations before dispatch and falls after plowing', () => {
+  const width = 900, height = 660;
+  const snow = new SnowEngine(width, height), plows = new PlowSystem(), particles = new ParticleSystem();
+  const dt = .05, eligible = () => true;
+  const start = snow.getSnowMass();
+  plows.syncCount(0, width);
+  for (let i = 0; i < 1450; i++) snow.update(dt, 80, 16, false);
+  assert.equal(plows.getPlows().length, 0);
+  assert.ok(snow.getSnowMass() > start);
+  const depths = Array.from({ length: 30 }, (_, i) => snow.getHeightAt(i * 28));
+  assert.ok(Math.max(...depths) - Math.min(...depths) > 4);
+  plows.syncCount(1, width);
+  let region;
+  for (let frame = 0; frame < 2200; frame++) {
+    plows.update(dt, width, height, snow, particles, () => {}, eligible);
+    const vehicle = plows.getPlows()[0];
+    if (vehicle && !region) region = { ...vehicle.zone, before: snow.averageDepth(vehicle.zone.start, vehicle.zone.end, eligible) };
+    if (region && !vehicle) break;
+  }
+  assert.ok(region && snow.averageDepth(region.start, region.end, eligible) < region.before);
+  assert.equal(plows.getPlows().length, 0);
+});
 
 test('Ornaments reject locked, duplicate and occupied placements and survive a save round trip', () => {
   let collection = sanitizeOrnaments(undefined);
@@ -314,7 +372,7 @@ test('Gifts fall, bounce, stay on the snow, open once and award unique inventory
   assert.equal(gift.open(first.id, unlocked, particles).reward, 'lantern');
   assert.equal(first.phase, 'opening');
   assert.equal(gift.open(first.id, [], particles), null);
-  for (let i = 0; i < 20; i++) gift.update(.05, 1000, 700, snow, particles);
+  for (let i = 0; i < 38; i++) gift.update(.05, 1000, 700, snow, particles);
   assert.ok(!gift.boxes.includes(first));
   assert.deepEqual(sanitizeGiftRewards(['lantern','bogus','lantern','frost-cap']), ['lantern','frost-cap']);
   assert.deepEqual(sanitizeGiftRewards(undefined), []);
