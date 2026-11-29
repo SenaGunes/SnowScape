@@ -38,6 +38,8 @@ interface DragSnowmanState {
   startY: number;
   origXRatio: number;
   moved: boolean;
+  trailX: number;
+  trailTime: number;
 }
 
 export const App: React.FC = () => {
@@ -342,6 +344,21 @@ export const App: React.FC = () => {
       }));
       physics.update(dt, snow, particles);
       snowmenSys.update(dt, curState.snowmen, pointerRef.current.x, pointerRef.current.y, width, height, snow);
+      const draggedSnowman = dragSnowmanRef.current;
+      if (draggedSnowman?.moved && now - draggedSnowman.trailTime >= 65) {
+        const character = curState.snowmen.find((item) => item.id === draggedSnowman.id);
+        if (character) {
+          const x = character.xRatio * width;
+          const distance = x - draggedSnowman.trailX;
+          if (Math.abs(distance) >= 9) {
+            const direction = Math.sign(distance);
+            const edge = x - direction * character.radii[0] * character.scale * .78;
+            particles.emitSnowmanTrail(edge, snow.getSurfaceY(x) - 9, direction, settings.lowPowerMode);
+            draggedSnowman.trailX = x;
+            draggedSnowman.trailTime = now;
+          }
+        }
+      }
       living.update(
         dt,
         curState.settings.livingWorldEnabled,
@@ -598,8 +615,11 @@ export const App: React.FC = () => {
           startX: x,
           startY: y,
           origXRatio: sm.xRatio,
-          moved: false
+          moved: false,
+          trailX: sm.xRatio * viewport.width,
+          trailTime: 0
         };
+        if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
         return;
       }
 

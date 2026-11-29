@@ -6,6 +6,13 @@ import { groundShadow, railY } from './winterArt';
 import { drawOrnament } from './ornamentArt';
 import type { WinterReward } from '../../shared/winterCollection';
 
+const PLAZA_TREE_SCALE = 1.28 * 1.4 * 1.2 * 1.10;
+const PLAZA_TREE_WIDTH = 1.11;
+const PLAZA_ORNAMENT_SCALE = .85 * 1.10;
+// Keep slot order stable. Saves reference an index, not the former screen coordinates.
+const PLAZA_BRANCH_ANCHORS = [[0,-55,0], [-4,-48,0], [4,-46,0], [0,-41,1], [-6,-37,1], [7,-35,1],
+  [-7,-29,2], [8,-28,2], [-13,-15,2], [-5,-19,2], [5,-17,2], [13,-14,2]] as const;
+
 type Building = 'cabin' | 'chalet' | 'house' | 'station';
 
 function hillRidge(width: number, y: number, band: number, crest: number) {
@@ -63,10 +70,11 @@ export class SceneRenderer {
   private breeze = 0;
   /** Reserved attachment points for the Stage 3 tree ornaments. */
   public plazaOrnamentSlots: { x: number; y: number; branch: number }[] = [];
+  private plazaTreeBase = { x: 0, y: 0, scale: 1 };
 
   public hitOrnamentSlot(x: number, y: number, placed: readonly (number | null)[]): number {
     if (!this.enabled) return -1;
-    let closest = 13 ** 2;
+    let closest = (13 * 1.10) ** 2;
     let slot = -1;
     this.plazaOrnamentSlots.forEach((point, index) => {
       if (placed[index] != null) return;
@@ -429,11 +437,10 @@ export class SceneRenderer {
     ctx.fillStyle = theme.snowFill; ctx.fillRect(-72, -3, 15, 1.5); ctx.fillRect(-22, -3, 16, 1.5);
     ctx.restore();
 
-    const pineScale = 1.28 * 1.4 * 1.2;
     ctx.save();
     ctx.translate(12, 0);
-    groundShadow(ctx, 44, .23);
-    ctx.scale(pineScale * 1.11, pineScale);
+    groundShadow(ctx, 48.4, .23);
+    ctx.scale(PLAZA_TREE_SCALE * PLAZA_TREE_WIDTH, PLAZA_TREE_SCALE);
     this.paintTree(ctx, theme, .57, 2);
     ctx.restore();
     for (const [bx, by, angle] of [[61, -4, -.06], [82, 12, .09]]) {
@@ -449,10 +456,12 @@ export class SceneRenderer {
       this.lamps.push({ x: x + lx * scale, y: y + (ly - 18 * .88) * scale });
     }
     ctx.restore();
-    this.plazaOrnamentSlots = [[0,-75,0], [-6,-62,0], [6,-58,0], [1,-49,1], [-12,-46,1], [13,-42,1],
-      [-6,-35,2], [6,-34,2], [-21,-25,2], [-9,-22,2], [8,-21,2], [21,-26,2]]
+    this.plazaTreeBase = { x: x + 12 * scale, y, scale };
+    this.plazaOrnamentSlots = PLAZA_BRANCH_ANCHORS
       .map(([dx, dy, branch]) => ({
-        x: x + (12 + dx * 1.4 * 1.2 * 1.11) * scale, y: y + dy * 1.4 * 1.2 * scale, branch
+        x: this.plazaTreeBase.x + dx * PLAZA_TREE_SCALE * PLAZA_TREE_WIDTH * scale,
+        y: y + dy * PLAZA_TREE_SCALE * scale,
+        branch
       }));
   }
 
@@ -749,16 +758,14 @@ export class SceneRenderer {
     this.installedOrnaments = 0;
     const complete = placed.length > 0 && placed.every((id) => id !== null);
     this.drawVillageWindows(ctx);
-    const top = this.plazaOrnamentSlots[0];
-    if (top) {
-      const scale = (this.plazaOrnamentSlots[1].y - top.y) / (13 * 1.4 * 1.2);
-      const ground = top.y + 75 * 1.4 * 1.2 * scale;
+    if (this.plazaOrnamentSlots.length) {
+      const { x, y: ground, scale } = this.plazaTreeBase;
       if (complete && this.windowGlowStamp) {
         ctx.save(); ctx.globalAlpha *= .25;
-        ctx.drawImage(this.windowGlowStamp, top.x - 55 * scale, ground - 9 * scale, 110 * scale, 28 * scale);
+        ctx.drawImage(this.windowGlowStamp, x - 55 * scale, ground - 9 * scale, 110 * scale, 28 * scale);
         ctx.restore();
       }
-      if (village) this.drawVillageReward(ctx, village, top.x + 40 * scale, ground + 10 * scale, scale, theme);
+      if (village) this.drawVillageReward(ctx, village, x + 40 * scale, ground + 10 * scale, scale, theme);
     }
     this.plazaOrnamentSlots.forEach((point, index) => {
       const id = placed[index];
@@ -766,12 +773,12 @@ export class SceneRenderer {
         this.installedOrnaments++;
         if (complete) {
           ctx.fillStyle = 'rgba(255,213,123,.36)';
-          ctx.beginPath(); ctx.arc(point.x, point.y, 5.4 + Math.sin(this.elapsed * 2 + index) * 1.4, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(point.x, point.y, 5.9 + Math.sin(this.elapsed * 2 + index) * 1.5, 0, Math.PI * 2); ctx.fill();
         }
-        drawOrnament(ctx, id, point.x, point.y, .85, treeReward);
+        drawOrnament(ctx, id, point.x, point.y, PLAZA_ORNAMENT_SCALE, treeReward);
       } else if (showSlots) {
         ctx.strokeStyle = '#FFF1CE'; ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.arc(point.x, point.y, 3.6, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(point.x, point.y, 4, 0, Math.PI * 2); ctx.stroke();
       }
     });
     for (const roof of this.roofSnow.roofs) {

@@ -3,13 +3,50 @@ import test from 'node:test';
 import { SnowEngine } from '../src/engine/SnowEngine.ts';
 import { PhysicsWorld } from '../src/engine/PhysicsWorld.ts';
 import { ParticleSystem } from '../src/engine/ParticleSystem.ts';
-import { PlowSystem } from '../src/engine/PlowSystem.ts';
+import { PlowSystem, VEHICLE_SCALE } from '../src/engine/PlowSystem.ts';
 import { createSnowmanFromBalls, findStackTarget } from '../src/engine/stacking.ts';
 import { THEMES } from '../src/themes/themes.ts';
 import { DEFAULT_STATE } from '../shared/types.ts';
 import { ORNAMENT_COUNT, placeOrnament, sanitizeOrnaments, unlockOrnament } from '../shared/ornaments.ts';
 import { rollWinterReward, sanitizeWinterCollection, sanitizeSnowmanRewards, WINTER_REWARDS, REWARD_WEIGHTS } from '../shared/winterCollection.ts';
 import { planSleighFlight } from '../shared/sleighRoutes.ts';
+
+test('Wider plow detects an obstacle beyond the previous nose and fully leaves after recovery', () => {
+  const width = 960;
+  const snow = new SnowEngine(width, 680), plows = new PlowSystem(), particles = new ParticleSystem();
+  plows.syncCount(1, width);
+  for (let x = 151; x < 250; x += 8) snow.addSnowAt(x, 16, 55);
+  const tick = (canClear) => plows.update(.05, width, 680, snow, particles, () => {}, canClear);
+  for (let i = 0; i < 160 && plows.getPlows()[0]?.mode !== 'clear'; i++) tick();
+  const truck = plows.getPlows()[0];
+  assert.equal(truck?.mode, 'clear');
+  assert.equal(VEHICLE_SCALE / 1.1, 1.2);
+  const nose = truck.x + truck.dir * 30 * VEHICLE_SCALE;
+  assert.equal(plows.hitTest(nose - truck.dir * .5, snow.getSurfaceY(truck.x) - 22, 680, snow), truck);
+  assert.equal(plows.hitTest(nose + truck.dir * 1.2, snow.getSurfaceY(truck.x) - 22, 680, snow), null);
+  const block = (x) => Math.abs(x - nose) > 4;
+  const previous = truck.x;
+  for (let i = 0; i < 10; i++) tick(block);
+  assert.equal(truck.x, previous);
+  for (let i = 0; i < 240 && plows.getPlows().includes(truck); i++) tick(block);
+  assert.ok(!plows.getPlows().includes(truck));
+  assert.ok(truck.x < -30 * VEHICLE_SCALE || truck.x > width + 30 * VEHICLE_SCALE);
+});
+
+test('Snowman sparkle trail and directional plow spray stay bounded and expire', () => {
+  const effects = new ParticleSystem();
+  for (let i = 0; i < 80; i++) effects.emitSnowmanTrail(100, 90, 1, false);
+  assert.equal(effects.particles.length, 28);
+  assert.ok(effects.particles.every((p) => p.vx < 0 && p.maxLife >= 1.2 && p.maxLife <= 1.85));
+  effects.emitPlowSpray(110, 98, -1, .9);
+  const spray = effects.particles.filter((p) => p.kind === 'snow-puff');
+  assert.equal(spray.length, 3);
+  assert.ok(spray.every((p) => p.vx < 0 && p.vy < 0));
+  for (let i = 0; i < 40; i++) effects.update(.05, 0);
+  assert.equal(effects.particles.length, 0);
+  for (let i = 0; i < 80; i++) effects.emitSnowmanTrail(100, 90, -1, true);
+  assert.equal(effects.particles.length, 12);
+});
 
 test('Winter reward rarity totals, two palettes, missing tiers, and selection validation', () => {
   const counts = [0, 0, 0, 0];

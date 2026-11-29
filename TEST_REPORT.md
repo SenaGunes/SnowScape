@@ -1,5 +1,24 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.8.1 — Çam, araçlar ve hayvan animasyonları
+
+Windows 10 x64 ve Electron 33.4.11 ile doğrulandı. TypeScript denetimi ve 26 motor testi geçti.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Büyütülen araç | Önceki ölçeğin 1,20 katı. Eski ön tampon mesafesinin dışına eklenen engel algılandı, araç durdu ve kurtarma sonrası gövdesiyle birlikte ekranın dışına çıktı. Ters geçiş, çıkış değiştirme ve çift engel senaryoları tekrar geçti. |
+| Kar sıçraması ve pırıltı | Sıçrama araç yönünde ve yukarı doğru başlıyor. Pırıltı izinde en fazla 28 parçacık aktif, düşük güç modunda en fazla 12. Parçacıklar en geç 1,85 saniyede temizleniyor. |
+| Önceki mekanikler | Kar kütlesi, çatı ve dal karı, kar topu, hediye ve koleksiyon motor regresyonları geçti. |
+| Canlı çam ve kayıt | On iki yuva yeni silüet içinde görsel olarak incelendi. Tıklama ve sürüklemeyle takılan süsler yeniden açılışta geri geldi. Son süs takıldığında kutlama tetiklendi ve beş koleksiyon kategorisinin seçimleri yeniden yüklendi. |
+| Hayvanlar | Tavşan, geyik ve kuş canlı sahnede görüldü. Chromium’da penguen, tavşan, geyik, yavru geyik, tilki, kedi ve kuşun hareketli ve dinlenme/göz kırpma çizimleri ayrı piksel kontrollerinden geçti. |
+| Kardan adam izi | Canlı sürükleme sırasında iz başladı. İmleç ve kardan adam durduğunda yeni parçacık çıkmadı. |
+| Ekran ve yerleşim | Sahne 1366 × 768, 1600 × 900 ve 2560 × 1440 boyutlarında yeniden ölçeklendi. Panel 640 × 360 dahil farklı boyutlarda ekran sınırlarında kaldı. |
+| Windows paketleri | Paket içindeki çalıştırıcı ve Portable, geçici profille açılış, gizleme, duraklatma, çıkış ve kayıtla yeniden açılış testlerini geçti. Yerel hedef sorgusunda açık gökyüzü ve görev çubuğu Explorer’a, ayarlar düğmesi SnowScape’e yöneldi. Setup ve Portable 7-Zip bütünlük denetiminden birer arşiv uyarısı ve sıfır çıkış koduyla geçti. Tam Setup kurulumu bu oturumda yapılmadı. |
+
+Görünür 1853 × 1080 pencerede kısa kararlı ölçümde paket içindeki EXE iki kez 59,9 FPS (p95 18,7–18,8 ms), Portable 59,7–59,8 FPS (p95 17,0–17,1 ms) verdi. Aynı makinedeki v1.8.0 karşılaştırması 57,1–58,0 FPS verdi. İlk koşularda geliştirme sahnesi 41,3–44,3 FPS ve Portable görünür örneği 41,7 FPS olarak ölçüldü. Tekrar koşusunda açılış örnekleri sırasıyla paket içindeki EXE’de 56,6 ve Portable’da 60,4 FPS idi. Her iki paket 30 FPS modunda 30,0 FPS ve duraklatmada sıfır kare gösterdi.
+
+Paket içindeki EXE’nin beş saniyelik örneği dört süreçte 393,8 MiB çalışma kümesi ve toplam sistem kapasitesinin %17,3’ü CPU kullanımı verdi. En yoğun GPU motoru ortalama %37,3 ve tepe %42,9 ölçüldü. Windows 11, fiziksel çoklu monitör ve uzun süreli bellek davranışı bu koşuya dahil edilmedi.
+
 ## 1.8.0 — Aşama 3.1
 
 Windows 10 x64, Electron 33.4.11, 1853 × 1080 çalışma alanı ve ölçek 1. Önceki sürüm yerel Git'te `v1.7.0` etiketi ve `6969d26` commit'iyle saklanıyor.

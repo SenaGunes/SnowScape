@@ -19,6 +19,8 @@ interface Critter {
   dir: 1 | -1;
   speed: number;
   phase: number;
+  gait: number;
+  age: number;
   pauseTimer: number;
 }
 
@@ -31,6 +33,7 @@ interface ForestBird {
   targetX: number;
   targetY: number;
   flight: number;
+  age: number;
   rest: number;
   dir: 1 | -1;
 }
@@ -134,6 +137,8 @@ export class LivingWorld {
         dir: fromLeft ? 1 : -1,
         speed: kind === 'bunny' ? 42 : kind === 'deer' ? 31 : kind === 'penguin' ? 28 : 34,
         phase: Math.random() * Math.PI * 2,
+        gait: .75,
+        age: Math.random() * 4,
         pauseTimer: 0
       });
       this.critterCooldown = 12 + Math.random() * 14;
@@ -154,6 +159,7 @@ export class LivingWorld {
           targetX: tree.x + (Math.random() - .5) * 10,
           targetY: tree.y - tree.scale * (31 + Math.random() * 17),
           flight: 0,
+          age: Math.random() * 3,
           rest: 7 + Math.random() * 8,
           dir: fromLeft ? 1 : -1
         });
@@ -162,6 +168,7 @@ export class LivingWorld {
     }
     for (let i = this.birds.length - 1; i >= 0; i--) {
       const bird = this.birds[i];
+      bird.age += dt;
       if (bird.flight < 1) {
         bird.flight = Math.min(1, bird.flight + dt * .42);
         const eased = 1 - (1 - bird.flight) ** 3;
@@ -176,16 +183,18 @@ export class LivingWorld {
 
     for (let i = this.critters.length - 1; i >= 0; i--) {
       const c = this.critters[i];
-      c.phase += dt * 6;
-      if (c.pauseTimer > 0) {
-        c.pauseTimer -= dt;
-      } else {
-        const previous = c.x;
-        c.x += c.dir * c.speed * dt;
-        if (c.x > 0 && c.x < screenWidth && Math.floor(previous / 12) !== Math.floor(c.x / 12)) {
+      c.age += dt;
+      c.pauseTimer = Math.max(0, c.pauseTimer - dt);
+      const stride = c.kind === 'fox' ? 11 : c.kind === 'bunny' ? 8 : c.kind === 'deer' || c.kind === 'fawn' ? 7.1 : 9;
+      c.gait += ((c.pauseTimer > 0 ? 0 : 1) - c.gait) * (1 - Math.exp(-dt * 7));
+      c.phase += dt * stride * c.gait;
+      const previous = c.x;
+      if (c.gait > .04) {
+        c.x += c.dir * c.speed * c.gait * dt;
+        if (c.gait > .45 && c.x > 0 && c.x < screenWidth && Math.floor(previous / 12) !== Math.floor(c.x / 12)) {
           this.footprints.push({ x: c.x, age: 0 });
         }
-        if (Math.random() < dt * 0.14) {
+        if (c.pauseTimer === 0 && Math.random() < dt * 0.14) {
           c.pauseTimer = 1.2 + Math.random() * 1.6;
         }
       }
@@ -298,17 +307,32 @@ export class LivingWorld {
 
   private drawBird(ctx: CanvasRenderingContext2D, bird: ForestBird): void {
     const flying = bird.flight < 1 || bird.rest <= 0;
-    const flap = flying ? Math.sin(bird.flight * 42 + bird.x * .02) : 0;
+    const flap = flying ? Math.sin(bird.age * 18) : 0;
+    const blink = bird.age % 5.3 < .13;
     ctx.save(); ctx.translate(bird.x, bird.y); ctx.scale(bird.dir, 1);
-    ctx.fillStyle = bird.color ?? '#7F9294';
-    ctx.beginPath(); ctx.ellipse(0, 0, 4.7, 3.1, -.12, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#AAB9B6';
-    ctx.beginPath(); ctx.ellipse(-1.5, -1 + flap * 1.5, 4.4, 1.8, -.45 * flap, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#C59D78'; ctx.beginPath(); ctx.moveTo(4, -.5); ctx.lineTo(8, .5); ctx.lineTo(4, 1.2); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#51666D'; ctx.beginPath(); ctx.arc(2.1, -1.1, .55, 0, Math.PI * 2); ctx.fill();
+    ctx.rotate(flying ? -.07 + flap * .07 : Math.sin(bird.age * 2) * .045);
+    ctx.lineCap = 'round';
     if (!flying) {
-      ctx.strokeStyle = '#8D7566'; ctx.lineWidth = .65; ctx.beginPath(); ctx.moveTo(-1,2); ctx.lineTo(-1,5); ctx.moveTo(2,2); ctx.lineTo(2,5); ctx.stroke();
+      ctx.strokeStyle = '#8D7566'; ctx.lineWidth = .7; ctx.beginPath();
+      for (const x of [-1, 1.65]) { ctx.moveTo(x, 1.7); ctx.lineTo(x, 4); ctx.lineTo(x + 1.4, 4.5); }
+      ctx.stroke();
     }
+    const plumage = ctx.createLinearGradient(0, -5, 0, 5);
+    plumage.addColorStop(0, '#C5D4D0'); plumage.addColorStop(.45, bird.color ?? '#7F9294'); plumage.addColorStop(1, '#677F86');
+    ctx.fillStyle = plumage;
+    ctx.beginPath(); ctx.moveTo(-8, 1.8); ctx.quadraticCurveTo(-5.5, -.1, -4, -1.1);
+    ctx.bezierCurveTo(-2, -4, .2, -2.7, 1.4, -4.2);
+    ctx.bezierCurveTo(5.3, -6.1, 6.9, -1.9, 4.9, .65);
+    ctx.bezierCurveTo(3, 4.6, -2.6, 3.9, -4, 1.6); ctx.quadraticCurveTo(-6, 2.9, -8, 1.8); ctx.fill();
+    ctx.fillStyle = '#E3D3BF';
+    ctx.beginPath(); ctx.moveTo(4.7, -.8); ctx.bezierCurveTo(5.2, 4, -.5, 4.7, -2, 2.6); ctx.quadraticCurveTo(1.1, 3.4, 4.7, -.8); ctx.fill();
+    ctx.fillStyle = '#9AACAC'; ctx.beginPath(); ctx.moveTo(1.6,-.6); ctx.quadraticCurveTo(-2,-3.1 - flap * 3.5,-6,-1.8 - flap * 4);
+    ctx.quadraticCurveTo(-5,2 - flap * 3.5,-.7,1.2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#708991'; ctx.lineWidth = .65;
+    ctx.beginPath(); ctx.moveTo(-4.5, -.75 - flap * 3.3); ctx.lineTo(-1.1,.2); ctx.stroke();
+    ctx.fillStyle = '#C59D78'; ctx.beginPath(); ctx.moveTo(5,-1.6); ctx.quadraticCurveTo(7.8,-1.5,7.7,-.85);
+    ctx.lineTo(5,-.4); ctx.closePath(); ctx.fill();
+    this.drawAnimalEye(ctx, 3.45, -2.25, .65, blink);
     ctx.restore();
   }
 
@@ -591,8 +615,10 @@ export class LivingWorld {
     snowEngine: SnowEngine
   ): void {
     const groundY = snowEngine.getSurfaceY(c.x, screenHeight);
-    const step = c.pauseTimer > 0 ? 0 : Math.sin(c.phase * 1.8);
-    const hop = c.kind === 'bunny' ? Math.max(0, step) * 3.8 : 0;
+    const step = Math.sin(c.phase) * c.gait;
+    const hop = c.kind === 'bunny' ? Math.max(0, step) ** 1.4 * 4.8
+      : c.kind === 'fox' ? Math.max(0, step) * 1.15 : 0;
+    const blink = c.age % (c.kind === 'cat' ? 4.2 : 5.1) < .14;
     ctx.save();
     ctx.translate(c.x, groundY + 1);
     groundShadow(ctx, 17, 0.24 - hop * 0.02);
@@ -607,81 +633,136 @@ export class LivingWorld {
         ctx.ellipse(x + step * phase * 2.4, -1, 4.2, 1.9, 0, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.fillStyle = c.color ?? '#718895';
-      ctx.beginPath();
-      ctx.ellipse(0, -11, 8.4, 10.4, -step * 0.1, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.save(); ctx.translate(0,-2); ctx.rotate(step * .09); ctx.translate(0,2);
+      const feathers = ctx.createLinearGradient(-7,-22,8,-3);
+      feathers.addColorStop(0,'#A9BBC3'); feathers.addColorStop(.44,c.color ?? '#718895'); feathers.addColorStop(1,'#536878');
+      ctx.fillStyle = feathers;
+      ctx.beginPath(); ctx.moveTo(-6,-3); ctx.bezierCurveTo(-10,-7,-8,-19,-3,-21);
+      ctx.bezierCurveTo(3,-24,8,-20,8,-15); ctx.bezierCurveTo(10,-10,7,-1,2,-1); ctx.quadraticCurveTo(-3,.6,-6,-3); ctx.fill();
       ctx.fillStyle = '#F6F3ED';
       ctx.beginPath();
       ctx.ellipse(2, -10, 5.4, 7.4, 0.13, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#CCA780';
-      ctx.beginPath();
-      ctx.moveTo(5, -14);
-      ctx.quadraticCurveTo(13, -13, 6, -10);
-      ctx.fill();
+      ctx.fillStyle = '#667F8E';
+      ctx.beginPath(); ctx.moveTo(-4,-14); ctx.quadraticCurveTo(-8,-12,-9,-7 + step * 2);
+      ctx.quadraticCurveTo(-5,-6,-3,-11); ctx.fill();
+      ctx.fillStyle = '#D8AD7D';
+      ctx.beginPath(); ctx.moveTo(6,-14.6); ctx.quadraticCurveTo(11.8,-14,10.3,-12); ctx.lineTo(6,-11.8); ctx.fill();
+      this.drawAnimalEye(ctx, 4.7, -16.6, 1, blink);
+      ctx.restore();
     } else if (c.kind !== 'deer' && c.kind !== 'fawn') {
       const rabbit = c.kind === 'bunny';
       const fox = c.kind === 'fox';
       const color = c.color ?? (rabbit ? '#E8E2D8' : fox ? '#C99D86' : '#BEA790');
-      const shade = rabbit ? '#C7BAAE' : '#9A836F';
-      ctx.strokeStyle = shade;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      for (const [x, phase] of [[-8, 1], [6, -1]]) {
-        ctx.moveTo(x, -7);
-        ctx.quadraticCurveTo(x - step * phase * 1.5, -3, x + step * phase * 3, -1);
-      }
-      ctx.stroke();
+      const shade = rabbit ? '#C7BAAE' : fox ? '#967969' : '#9A836F';
+      this.drawAnimalLegs(ctx,c,-7,5,-7,rabbit ? 3.1 : 2.6,shade,rabbit ? 4.4 : 2.8);
       if (fox) {
+        const tail = Math.sin(c.phase * .6) * c.gait * 1.8;
         ctx.fillStyle = color;
-        ctx.beginPath(); ctx.ellipse(-13, -8, 9, 3.7, -.32, 0, 2 * Math.PI); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-8,-9); ctx.bezierCurveTo(-13,-12,-20,-10,-23,-5 + tail);
+        ctx.bezierCurveTo(-17,-2 + tail,-11,-4,-8,-7); ctx.fill();
         ctx.fillStyle = '#F5E7D6';
-        ctx.beginPath(); ctx.ellipse(-19, -6, 3.7, 2.4, -.32, 0, 2 * Math.PI); ctx.fill();
-      }
-      ctx.beginPath();
-      ctx.moveTo(-9, -8);
-      ctx.quadraticCurveTo(-17, -7, -15, rabbit ? -10 : -17 + step);
-      ctx.stroke();
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.ellipse(-2, -8, 11, 6.5, -0.12, 0, Math.PI * 2);
-      ctx.ellipse(7, -11, 6.1, 5.7, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      if (rabbit) {
-        ctx.ellipse(5, -18, 2.2, 6.7, -0.26, 0, Math.PI * 2);
-        ctx.ellipse(9, -18, 2, 5.7, 0.08, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.moveTo(-19,-8 + tail); ctx.quadraticCurveTo(-22,-7 + tail,-23,-5 + tail);
+        ctx.quadraticCurveTo(-20,-3 + tail,-17.5,-3.8 + tail); ctx.quadraticCurveTo(-20,-6 + tail,-19,-8 + tail); ctx.fill();
+      } else if (rabbit) {
+        ctx.fillStyle = '#F6F1E8'; ctx.beginPath(); ctx.ellipse(-11.5,-8,4.1,3.7,-.3,0,2 * Math.PI); ctx.fill();
       } else {
-        ctx.moveTo(2, -13);
-        ctx.quadraticCurveTo(1, -25, 7, -16);
-        ctx.moveTo(7, -15);
-        ctx.quadraticCurveTo(12, -24, 12, -12);
+        ctx.strokeStyle = shade; ctx.lineWidth = 2.7;
+        ctx.beginPath(); ctx.moveTo(-9,-7); ctx.bezierCurveTo(-19,-5,-18,-16,-14,-15 + step); ctx.stroke();
       }
-      ctx.fill();
+      const back = ctx.createLinearGradient(-2,-16,1,-2);
+      back.addColorStop(0,'#F3E6D6'); back.addColorStop(.51,color); back.addColorStop(1,shade);
+      ctx.fillStyle = back;
+      ctx.beginPath(); ctx.moveTo(-12,-7); ctx.bezierCurveTo(-13,-16,-5,-16,2,-12);
+      ctx.bezierCurveTo(8,-14,12,-10,10,-6); ctx.quadraticCurveTo(4,-2,-6,-2.7); ctx.quadraticCurveTo(-11,-3,-12,-7); ctx.fill();
+      const nod = (1-c.gait) * Math.sin(c.age * 2.3) * .55 + step * .35;
+      ctx.save(); ctx.translate(0,nod);
+      ctx.fillStyle = back;
+      ctx.beginPath(); ctx.moveTo(1,-10); ctx.bezierCurveTo(1,-18,9,-18.5,12,-13);
+      ctx.quadraticCurveTo(fox ? 17 : 14,-11.5,13.5,-9.5); ctx.bezierCurveTo(10,-5,3,-7,1,-10); ctx.fill();
+      ctx.fillStyle = '#F4E7D8';
+      ctx.beginPath(); ctx.moveTo(5,-10); ctx.quadraticCurveTo(8,-12.5,13.9,-10.2);
+      ctx.quadraticCurveTo(12,-6,6,-7.4); ctx.fill();
+      ctx.fillStyle = color;
+      if (rabbit) {
+        for (const [x,y,lean] of [[5,-19,-.26 + step * .1],[9,-18,.10 + step * .11]]) {
+          ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x,y,2.5,6.1,lean,0,2*Math.PI); ctx.fill();
+          ctx.fillStyle = '#D8B5AF'; ctx.beginPath(); ctx.ellipse(x+.25,y-.4,1.05,4.25,lean,0,2*Math.PI); ctx.fill();
+        }
+      } else {
+        for (const [x,y] of [[2,-15],[8,-15.8]]) {
+          ctx.fillStyle = shade; ctx.beginPath(); ctx.moveTo(x,y+1);
+          ctx.quadraticCurveTo(x-1,y-6,x+1.4,y-(fox ? 7 : 5)); ctx.quadraticCurveTo(x+5,y-4,x+4,y+1); ctx.fill();
+          ctx.fillStyle = '#D7B4A7'; ctx.beginPath(); ctx.moveTo(x+1,y); ctx.lineTo(x+1.6,y-3.5); ctx.lineTo(x+3.3,y); ctx.fill();
+        }
+      }
+      ctx.fillStyle = fox ? '#695759' : '#9F7D7C';
+      ctx.beginPath(); ctx.ellipse(fox ? 14.5 : 13,-10.7,1.35,.82,.12,0,2*Math.PI); ctx.fill();
+      if (!fox) {
+        ctx.strokeStyle = 'rgba(110,111,120,.44)'; ctx.lineWidth = .55;
+        ctx.beginPath(); ctx.moveTo(11.9,-9.1); ctx.lineTo(16,-8.25);
+        ctx.moveTo(12,-9.4); ctx.lineTo(16,-9.6); ctx.stroke();
+      }
+      this.drawAnimalEye(ctx, 9.3, -13.35, 1.12, blink);
+      ctx.restore();
     } else {
-      ctx.strokeStyle = '#927965'; ctx.lineWidth = 2.1;
-      ctx.beginPath();
-      for (const [x, phase] of [[-7,1],[7,-1]] as const) {
-        ctx.moveTo(x, -8); ctx.quadraticCurveTo(x + step * phase * 3, -3, x - step * phase * 4, 0);
-      }
-      ctx.stroke();
-      ctx.fillStyle = c.color ?? '#B99D81';
-      ctx.beginPath(); ctx.ellipse(-1, -12, 12, 7, -.1, 0, Math.PI * 2); ctx.ellipse(10, -18, 5, 8, .35, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#E8D9C6'; ctx.beginPath(); ctx.ellipse(-5, -12, 5, 3, -.1, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#806B5E'; ctx.lineWidth = 1.2;
+      this.drawAnimalLegs(ctx,c,-8,7,-9,2.15,'#927965',3.5);
+      const fur = ctx.createLinearGradient(0,-25,0,-4);
+      fur.addColorStop(0,'#D6BBA0'); fur.addColorStop(.52,c.color ?? '#B99D81'); fur.addColorStop(1,'#957968');
+      ctx.fillStyle = fur;
+      ctx.beginPath(); ctx.moveTo(-12,-11); ctx.bezierCurveTo(-15,-19,-4,-20,4,-16);
+      ctx.bezierCurveTo(7,-17,7,-24,11,-25);
+      ctx.bezierCurveTo(13,-26,14,-23,15,-21); ctx.quadraticCurveTo(19,-20,17.8,-17.8);
+      ctx.quadraticCurveTo(15.2,-16,12.7,-18.5); ctx.quadraticCurveTo(13,-6,2,-5.8);
+      ctx.quadraticCurveTo(-10,-4,-12,-11); ctx.fill();
+      ctx.fillStyle = '#E8D9C6';
+      ctx.beginPath(); ctx.moveTo(-12,-14); ctx.quadraticCurveTo(-16,-17,-16,-13);
+      ctx.quadraticCurveTo(-15,-10,-12,-12); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(12,-19); ctx.quadraticCurveTo(12,-10,6,-9);
+      ctx.quadraticCurveTo(8,-12,9.4,-17); ctx.fill();
       if (c.kind === 'deer') {
-        ctx.beginPath(); ctx.moveTo(11,-24); ctx.lineTo(8,-31); ctx.moveTo(9,-28); ctx.lineTo(5,-30); ctx.moveTo(12,-27); ctx.lineTo(15,-31); ctx.stroke();
+        ctx.strokeStyle = '#806B5E'; ctx.lineWidth = 1.15;
+        ctx.beginPath(); ctx.moveTo(11,-24); ctx.quadraticCurveTo(9,-29,5,-32); ctx.moveTo(8,-29); ctx.lineTo(3.5,-29.5);
+        ctx.moveTo(7,-30); ctx.lineTo(7.6,-34); ctx.moveTo(13,-24); ctx.quadraticCurveTo(15,-29,13,-33);
+        ctx.moveTo(14,-29); ctx.lineTo(17,-31); ctx.stroke();
       } else {
         ctx.fillStyle = '#F0E0CD';
         for (const x of [-8,-3,2]) { ctx.beginPath(); ctx.arc(x, -14, 1.4, 0, 2 * Math.PI); ctx.fill(); }
       }
-      ctx.fillStyle = '#806B5E'; ctx.beginPath(); ctx.moveTo(7,-23); ctx.lineTo(3,-28); ctx.lineTo(9,-26); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#9C7E6C'; ctx.beginPath(); ctx.moveTo(10,-23); ctx.quadraticCurveTo(5,-24,5,-27);
+      ctx.quadraticCurveTo(11,-28,10,-23); ctx.fill();
+      ctx.fillStyle = '#665B60'; ctx.beginPath(); ctx.ellipse(17.4,-19.1,1.15,.8,.1,0,2*Math.PI); ctx.fill();
+      this.drawAnimalEye(ctx, 13.3,-22.1,1.03,blink);
     }
-    ctx.fillStyle = '#596A74';
-    ctx.beginPath();
-    ctx.arc(c.kind === 'penguin' ? 4.5 : 10, c.kind === 'penguin' ? -15 : -12, 1.1, 0, Math.PI * 2);
-    ctx.fill();
     ctx.restore();
+  }
+
+  private drawAnimalEye(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, blink: boolean): void {
+    ctx.beginPath();
+    if (blink) {
+      ctx.strokeStyle = '#535B65'; ctx.lineWidth = .75;
+      ctx.moveTo(x-radius,y); ctx.quadraticCurveTo(x,y+.65,x+radius,y); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#4E5961'; ctx.ellipse(x,y,radius,radius*1.08,0,0,2*Math.PI); ctx.fill();
+      ctx.fillStyle = '#F7F8F0'; ctx.beginPath(); ctx.arc(x-radius*.27,y-radius*.28,radius*.28,0,2*Math.PI); ctx.fill();
+    }
+  }
+
+  private drawAnimalLegs(ctx: CanvasRenderingContext2D, c: Critter, back: number, front: number,
+    hipY: number, thickness: number, color: string, stride: number): void {
+    for (const pair of [1,0]) {
+      ctx.save();
+      ctx.globalAlpha *= pair ? .58 : 1;
+      ctx.strokeStyle = color; ctx.lineWidth = thickness;
+      for (const [x,offset] of [[back,0],[front,2.5]]) {
+        const phase = c.phase + offset + pair * Math.PI;
+        const swing = Math.sin(phase) * stride * c.gait;
+        const lift = Math.max(0,Math.cos(phase)) * 2.5 * c.gait;
+        ctx.beginPath(); ctx.moveTo(x,hipY);
+        ctx.quadraticCurveTo(x+swing*.15-1,hipY*.47-lift*.32,x+swing,-1-lift);
+        ctx.lineTo(x+swing+1.5,-1-lift); ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 }

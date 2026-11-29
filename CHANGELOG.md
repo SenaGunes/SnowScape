@@ -1,5 +1,12 @@
 # Değişiklik Günlüğü
 
+## [1.8.1]
+
+- Meydan çamı ve süsler %10 büyütüldü. On iki yuva yeni dal silüetine yerleştirildi ve tıklama alanları büyütüldü. Kayıtlı süs kimlikleri ve yerleşim sırası korundu.
+- Kar küreme araçları önceki sürüme göre %20 büyütüldü. Kabin ve alternatif gövde, kapı, far, çamurluk, lastik, bıçak ve kar sıçraması detaylandırıldı. İleri ve geri algılama ölçüleri yeni gövdeyi izliyor.
+- Penguen, tavşan, kedi, geyik, yavru geyik, tilki ve kuşlar için yeni çizim ayrıntıları, kademeli hareket, göz kırpma ve dinlenme pozları.
+- Sürüklenen kardan adamın arkasında yumuşak biçimde solan yıldız ve ışık parçacıkları oluşur. Düşük güç modu daha az parçacık kullanır.
+
 ## [1.8.0] — Aşama 3.1
 
 - Noel Baba ve geyikler dört farklı uçuş rotasında iki yönde ilerler. Bir geçişte sıfır ile üç arasında hediye bırakabilir. Kızak, sakal, çuval, koşu ve parıltılar yeniden işlendi.

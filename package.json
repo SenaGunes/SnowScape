@@ -1,6 +1,6 @@
 {
   "name": "snowscape",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "SnowScape — Windows 10 ve 11 için interaktif, pastel ve huzurlu masaüstü kış dünyası",
   "main": "dist-electron/electron/main.js",
   "author": "SnowScape Team",

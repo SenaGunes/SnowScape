@@ -640,6 +640,14 @@ try {
   }
   assert.ok(measured60.frames >= 25,
     'Active scene should draw continuously: ' + JSON.stringify({ measured60, errors: client.errors }));
+  if (env.SNOWSCAPE_QA_STEADY === '1') {
+    await client.evaluate('window.snowscape.setAlwaysOnTop(true)');
+    await delay(1500);
+    for (let sample = 0; sample < 2; sample++) {
+      console.log('Steady visible scene:', JSON.stringify(await measure(client)));
+    }
+    await client.evaluate('window.snowscape.setAlwaysOnTop(false)');
+  }
   if (env.SNOWSCAPE_QA_RESOURCES === '1') await measureResources();
   if (env.SNOWSCAPE_QA_NATIVE === '1') await checkNativePointer(client, metrics);
 
@@ -653,18 +661,15 @@ try {
     assert.deepEqual(client.errors, []);
   }
 
-  assert.deepEqual(await client.evaluate(`(async () => {
-    document.querySelector('[title="SnowScape Ayarları"]').click();
-    await new Promise(r => setTimeout(r, 35));
-    return [...document.querySelectorAll('.settings-categories button')].map((button) => button.textContent.trim());
-  })()`), ['Görünüm', 'Kar ve Fizik', 'Çevre ve Canlı Dünya', 'Ses', 'Sistem']);
+  await client.evaluate(`if (!document.querySelector('.settings-drawer')) document.querySelector('[title="SnowScape Ayarları"]').click()`);
+  await waitForRenderer(client, "document.querySelectorAll('.settings-categories button').length === 5");
+  assert.deepEqual(await client.evaluate(`[...document.querySelectorAll('.settings-categories button')]
+    .map((button) => button.textContent.trim())`), ['Görünüm', 'Kar ve Fizik', 'Çevre ve Canlı Dünya', 'Ses', 'Sistem']);
   for (const category of ['Kar ve Fizik', 'Çevre ve Canlı Dünya', 'Ses', 'Sistem']) {
-    const visible = await client.evaluate(`(async () => {
-      [...document.querySelectorAll('.settings-categories button')].find(b => b.textContent.trim() === ${JSON.stringify(category)}).click();
-      await new Promise(r => setTimeout(r, 35));
-      return [...document.querySelectorAll('.settings-drawer section:not([hidden])')].map(s => s.getAttribute('aria-label'));
-    })()`);
-    assert.deepEqual(visible, [category]);
+    await client.evaluate(`[...document.querySelectorAll('.settings-categories button')]
+      .find(b => b.textContent.trim() === ${JSON.stringify(category)}).click()`);
+    await waitForRenderer(client, `document.querySelector('.settings-drawer section:not([hidden])')
+      ?.getAttribute('aria-label') === ${JSON.stringify(category)}`);
   }
   await client.evaluate("[...document.querySelectorAll('.settings-drawer button')].find(b => b.textContent.trim() === '30 FPS').click(); true");
   await client.evaluate(`(async () => {
@@ -773,6 +778,63 @@ try {
     })()`);
     assert.ok(hat.added > 0, JSON.stringify(hat));
     console.log('Live snowman hat transfer:', JSON.stringify(hat));
+    const trail = await client.evaluate(`(async () => {
+      const { SnowmanSystem } = await import('/src/engine/SnowmanRenderer.ts');
+      const { ParticleSystem } = await import('/src/engine/ParticleSystem.ts');
+      const bounds = SnowmanSystem.prototype.getBounds;
+      const emit = ParticleSystem.prototype.emitSnowmanTrail;
+      let target, emitted = 0;
+      const root = document.querySelector('.snowscape-root');
+      const fire = (kind,x,y) => root.dispatchEvent(new PointerEvent(kind, { bubbles: true, button: 0, clientX: x, clientY: y }));
+      SnowmanSystem.prototype.getBounds = function (...args) { return (target = bounds.apply(this,args)); };
+      ParticleSystem.prototype.emitSnowmanTrail = function (...args) {
+        emitted++;
+        return emit.apply(this,args);
+      };
+      try {
+        fire('pointermove',10,10);
+        const {centerX, headCenterY} = target;
+        fire('pointerdown',centerX,headCenterY);
+        fire('pointermove',centerX+70,headCenterY);
+        for (let i=0; i<40 && emitted === 0; i++) await new Promise(r=>setTimeout(r,50));
+        const during = emitted;
+        await new Promise(r=>setTimeout(r,250));
+        const parked = emitted;
+        fire('pointermove',centerX,headCenterY);
+        fire('pointerup',centerX,headCenterY);
+        return {during, parked};
+      } finally {
+        SnowmanSystem.prototype.getBounds = bounds;
+        ParticleSystem.prototype.emitSnowmanTrail = emit;
+      }
+    })()`);
+    assert.ok(trail.during > 0 && trail.parked === trail.during, JSON.stringify(trail));
+    console.log('Live snowman trail:', JSON.stringify(trail));
+    const wildlife = await client.evaluate(`(async () => {
+      const { LivingWorld } = await import('/src/engine/LivingWorld.ts');
+      const world = new LivingWorld();
+      const canvas = document.createElement('canvas');
+      canvas.width = 88; canvas.height = 84;
+      const ctx = canvas.getContext('2d');
+      const changed = (draw) => {
+        ctx.clearRect(0,0,88,84);
+        draw(false);
+        const a = ctx.getImageData(0,0,88,84).data;
+        ctx.clearRect(0,0,88,84);
+        draw(true);
+        const b = ctx.getImageData(0,0,88,84).data;
+        return a.some((pixel,i)=> i % 4 === 3 && pixel > 180) && a.some((pixel,i)=>pixel!==b[i]);
+      };
+      return Object.fromEntries(['penguin','bunny','deer','fawn','fox','cat','bird'].map((kind)=>[kind,
+        changed((rest) => {
+          if (kind === 'bird') world.drawBird(ctx, { x: 44, y: 36, dir: 1, flight: rest ? 1 : .5, rest: 2, age: rest ? .05 : 1.2 });
+          else world.drawCritter(ctx, { kind, x: 44, dir: 1, phase: 1.1, gait: rest ? 0 : 1, age: rest ? .05 : 1.2 },
+            78, { getSurfaceY: () => 68 });
+        })
+      ]));
+    })()`);
+    assert.ok(Object.values(wildlife).every(Boolean), JSON.stringify(wildlife));
+    console.log('Chromium wildlife pose checks:', JSON.stringify(wildlife));
   }
   if (panelCheck) {
     for (const [width, height] of [[640, 360], [1366, 768], [2560, 1440]]) {

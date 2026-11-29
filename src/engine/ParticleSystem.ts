@@ -1,4 +1,4 @@
-export type ParticleKind = 'snow-puff' | 'smoke' | 'chimney-smoke' | 'sparkle' | 'confetti' | 'glint';
+export type ParticleKind = 'snow-puff' | 'smoke' | 'chimney-smoke' | 'sparkle' | 'confetti' | 'glint' | 'snowman-trail';
 
 interface Particle {
   x: number;
@@ -10,12 +10,41 @@ interface Particle {
   maxLife: number;
   color: string;
   kind: ParticleKind;
+  pinprick?: boolean;
 }
 
 export class ParticleSystem {
   private smokeStamp: HTMLCanvasElement | null = null;
   private particles: Particle[] = [];
   private readonly maxParticles = 260;
+
+  public emitPlowSpray(x: number, y: number, direction: number, load: number): void {
+    const count = load > .8 ? 3 : 2;
+    this.emit('snow-puff', x + direction * 4, y, count, ['#FBFCFA', '#E4F0F5']);
+    for (const p of this.particles.slice(-count)) {
+      p.vx = direction * (14 + Math.random() * 34);
+      p.vy = -22 - Math.random() * 32;
+      p.radius = 1 + Math.random() * 2.2;
+    }
+  }
+
+  public emitSnowmanTrail(x: number, y: number, direction: number, lowPower: boolean): void {
+    const limit = lowPower ? 12 : 28;
+    let active = 0;
+    for (const p of this.particles) if (p.kind === 'snowman-trail') active++;
+    const count = Math.min(lowPower ? 1 : 2, limit - active);
+    if (count <= 0) return;
+    this.emit('snowman-trail', x, y, count, ['#FFEDC5', '#F1F7FF']);
+    for (const p of this.particles.slice(-count)) {
+      p.x += (Math.random() - .5) * 12;
+      p.y += (Math.random() - .5) * 11;
+      p.vx = -direction * (4 + Math.random() * 10);
+      p.vy = -4 - Math.random() * 7;
+      p.radius = 1.1 + Math.random() * 2.1;
+      p.maxLife = 1.2 + Math.random() * .65;
+      p.pinprick = Math.random() < .36;
+    }
+  }
 
   public emit(
     kind: ParticleKind,
@@ -87,7 +116,7 @@ export class ParticleSystem {
       } else if (p.kind === 'confetti' || p.kind === 'snow-puff') {
         p.vy += 120 * dt;
         p.vx *= 1 - dt * 1.4;
-      } else {
+      } else if (p.kind !== 'snowman-trail') {
         p.vy += 20 * dt;
       }
 
@@ -119,7 +148,8 @@ export class ParticleSystem {
       const chimney = p.kind === 'chimney-smoke';
       const smoke = chimney || p.kind === 'smoke';
       const alpha = chimney ? Math.min(1, p.life / .24) * (1 - progress) ** 1.45 * .14
-        : (1 - progress) * (smoke ? .17 : p.kind === 'glint' ? .35 : .88);
+        : p.kind === 'snowman-trail' ? Math.min(1, p.life / .08) * (1 - progress) ** 1.22 * .80
+          : (1 - progress) * (smoke ? .17 : p.kind === 'glint' ? .35 : .88);
       ctx.globalAlpha = Math.max(0, alpha);
       ctx.fillStyle = p.color;
 
@@ -127,7 +157,7 @@ export class ParticleSystem {
         const r = p.radius * 1.4;
         const halfWidth = chimney ? r * (1 + progress * .35) : r;
         ctx.drawImage(this.getSmokeStamp(ctx), p.x - halfWidth, p.y - r, halfWidth * 2, r * 2);
-      } else if (p.kind === 'sparkle' || p.kind === 'glint') {
+      } else if (p.kind === 'sparkle' || p.kind === 'glint' || (p.kind === 'snowman-trail' && !p.pinprick)) {
         ctx.beginPath();
         const r = p.radius;
         ctx.moveTo(p.x, p.y - r * 1.5);
