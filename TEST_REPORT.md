@@ -1,5 +1,59 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.10.1 — Performans ve düzeltmeler
+
+Windows 10 Pro x64 (19045), 12 mantıksal işlemci, GeForce GTX 1050 Ti, Electron 33.4.11 ve 1853 × 1080 çalışma alanı. TypeScript denetimi, derleme, 34 motor testi ve 3 hava servisi testi geçti. Önceki 35 senaryoya zemin önbelleği ve yinelenen hava durumu bildirimleri için iki regresyon eklendi.
+
+### İlk düşüşün yeniden üretimi
+
+v1.10.0 Portable, görünür Dengeli ve Klasik Kış ayarlarında İstanbul/Kadıköy hava verisiyle açıldı. Dakikada bir alınan örneklerde ilk 58,6 FPS, beşinci dakikada 44,5 FPS ve 14. dakikada 54,4 FPS ölçüldü. Ölçüm aracı 15. dakikadaki tarayıcı yanıt zaman aşımında durdu. Bu denemenin sonuna kadar özel süreç belleği 273,0 → 263,6 MiB ve RAM çalışma kümesi 398,5 → 364,7 MiB oldu. JavaScript yığını ilk örnekte 3,55 MiB, son örnekte 4,08 MiB idi. Bu aralıkta sürekli bir bellek artışı görülmedi. Düşüş yaşandığında hava tahmininin zaman damgası değişmedi, ağ süreci CPU payı %0,00–%0,02 aralığındaydı.
+
+İkinci koşuda Canvas kareleri ile Chromium’un `requestAnimationFrame` bildirimleri birlikte kaydedildi. Düşük kare hızı örneklerinde bildirim hızı da düşüyordu. Kar yükü, sahne hareketi ve şeffaf Canvas birleştirmesi yük oluşturuyor. Örnekler tek başına Windows birleştiricisi, sürücü ve ekran zamanlaması arasındaki katkıyı ayrı ayrı belirlemiyor.
+
+### Yükün kaynakları
+
+- İlk v1.10.0 V8 profilinde, yaklaşık altı saniyede ağaç çizimleri 231 ms, canlı çevre çizimleri 178 ms, kar taneleri 136 ms, küreme 113 ms, pencere ışıkları 62 ms ve kar yüzeyi 46 ms örneklendi. Katman ve gölgelerde kullanılan `drawImage` en fazla örneklenen yerel Canvas çağrısıydı. Bu süreler renderer iş parçacığındaki örneklerdir.
+- 60 Hz Matter.js adımı ayrı bir CPU mikrotestinde 0, 8 ve 32 kar topuyla sırasıyla 0,0006 ms, 0,0326 ms ve 0,0879 ms p95 verdi. Her yükte 10.080 güncelleme örneklendi. Bu ölçüm Canvas çizimini içermiyor.
+- Hava durumu regresyonu ilk konum seçiminde tek yükleniyor bildirimi ve planlanan zamandan önce ek sorgu olmadığını doğruladı. Başarısız istek, çevrim dışı kullanım, gizleme ve kayıt açılışı servis testlerinden geçti.
+
+### Portable karşılaştırması
+
+Her iki sürüm aynı ekranda, yeni geçici kullanıcı profiliyle, Klasik Kış ve Dengeli profilde 300 saniye çalıştı. Her 30 saniyede bir 2,2 saniye Canvas ve Chromium kare örneği ile yaklaşık 5 saniye Windows süreç ve GPU sayacı örneği alındı. Arka plan derlemesi eski sürümün erken ölçümleriyle çakıştığı için tablo 180–300 saniye aralığındaki beş eşlenik örneğin medyanını kullanıyor. Tüm ham örnekler ve V8 profilleri yerel `release/performance/` klasöründe.
+
+| Ölçüm | v1.10.0 | v1.10.1 |
+| --- | ---: | ---: |
+| FPS, medyan ve aralık | 47,1 (43,0–49,5) | 51,9 (48,7–54,8) |
+| Ortalama kare aralığı | 21,3 ms | 19,4 ms |
+| p95 kare aralığı | 28,1 ms | 27,1 ms |
+| Toplam CPU | %12,1 | %10,0 |
+| GPU sürecinin CPU payı | %8,50 | %7,30 |
+| Renderer CPU | %3,52 | %3,10 |
+| En yoğun 3D motoru | %39,8 | %43,0 |
+| RAM çalışma kümesi | 374,8 MiB | 396,4 MiB |
+| Özel süreç belleği | 268,8 MiB | 266,2 MiB |
+
+v1.10.1 RAM çalışma kümesi ilk ve son örnek arasında 421,3 → 394,0 MiB, JavaScript yığını 4,57 → 4,19 MiB oldu. Özel süreç belleği 255,4 → 267,5 MiB yükseldi ve son beş örnekte 262,1–267,5 MiB aralığında kaldı. Ağ sürecinin CPU payı iki sürümde de medyan %0,00 idi ve beş dakika boyunca yeni tahmin zaman damgası oluşmadı.
+
+Her koşunun sonundaki sekiz saniyelik renderer örneğinde ağaç çizimi 273 → 45 ms, tüm `drawImage` çağrıları 328 → 217 ms, kar taneleri 147 → 105 ms ve kar yüzeyi 51 → 43 ms oldu. Küreme 112 → 65 ms, canlı çevre 221 → 216 ms, ışıklar 44 → 52 ms ve ayrı yakalanan gölge çağrıları 24 → 55 ms oldu. Canlı sahne hareketleri birebir aynı olmadığı için son dört değer tek başına bu öğelerde hızlanma veya gerileme kanıtı değildir. Canvas kare hızı düşük örneklerde Chromium’un bildirim hızıyla aynıydı.
+
+Ayrı paketli profil testinde Düşük 29,9–30,0 FPS, Dengeli 43,1–44,9 FPS ve Yüksek 43,4–46,1 FPS verdi. Düşük profilde iki p95 örneği yaklaşık 33,7 ms, bir örnek 49,6 ms idi. Ayrı Portable duman testindeki Düşük örneği 28,6 FPS ve 34,0 ms p95 verdi. Dengeli ve Yüksek profillerin kaydedilen 60 FPS sınırı doğrulandı. Bu profillerde 60 FPS performans hedefi karşılanmadı.
+
+### Windows konumu
+
+Yerel Windows konum servisi çalışıyordu. `GeoCoordinateWatcher.TryStart` başarılı ve izin `Granted` idi. Sağlayıcı `NoData` döndürdüğü için otomatik konumun gerçek koordinatla başarı senaryosu doğrulanmadı. Konum koordinatı kaydedilmedi veya gönderilmedi. Windows 11 ve fiziksel S3 uyku testi bu ortamda yapılmadı.
+
+Paketlenmiş uygulamada konum izni iletişim kutusu iptal edildiğinde konum seçilmedi. Ardından elle seçim, gerçek Open-Meteo yanıtı ve çevrim dışı son veri gösterimi geçti. Electron askıya alma ve devam etme olayları simüle edildi. Askıda sıfır kare kaydedildi ve devam olayında katman döndü.
+
+Windows şeffaf alan ve görev çubuğu yönlendirmesi, tam ekran duraklatma, gizleme, tek örnek, kayıt yedeğinden kurtarma ve ani kapanma testleri geçti. 1366 × 768’den 3840 × 2160’a kadar beş çözünürlük ve %125/%150 DPI görünümü Chromium’da emüle edildi.
+
+Canlı sahnede özel duvar kâğıdı, dal ve çatı karının zemine dönmesi, sıralı iki küreme görevi, 12 süs, beş koleksiyon kategorisi ve eski kardan adam kaydı doğrulandı. Etkin küreme sırasında ölçülen 41,1 FPS ve 35,6 ms p95 geliştirme sahnesine aittir.
+
+### Kurulum döngüsü
+
+Windows 10 üzerinde ayrı uygulama kimliği, geçici dizin, ayrı kısayol ve ayrı kayıtla NSIS kurulumu yapıldı. v1.10.0 açıldı ve örnek kayıt yazıldı. Ardından v1.10.1’e yükseltildi. Kurulan uygulama EXE’sinin SHA-256 özeti yayın paketinden çıkarılan dosyayla eşleşti. Aynı kardan adam, kar rezervi, ağaç süsü ve koleksiyon seçimi yeni sürümde açıldı. Kaldırma, test EXE’sini, kısayolunu ve kayıt defteri girdisini kaldırdı. Geçici test profili ve mevcut kişisel SnowScape kurulumu korundu. Bu döngü, yayın Setup’ının uygulama yükünü ayrı kimlikle yeniden paketleyen izole kurulumda yapıldı.
+
+Dağıtılacak Setup ve Portable arşiv testleri sıfır çıkış kodu verdi. 7-Zip iki NSIS arşivinde de son veri uyarısı bildirdi. Dağıtılacak Setup sihirbazı açıldı. Portable çalıştı, kapandı ve sonraki çalıştırmada kayıt denetiminden geçti. İki EXE’nin SHA-256 değerleri `release/SHA256SUMS.txt` dosyasında.
+
 ## 1.10.0 — Aşama 4.2
 
 Windows 10 x64 (19045), Electron 33.4.11 ve 1853 × 1080 çalışma alanı. TypeScript denetimi, 33 motor testi ve iki servis testi geçti. Önceki sürüm bu oturumun başında aynı makinede tekrar ölçüldü.

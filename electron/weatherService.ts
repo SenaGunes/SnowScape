@@ -117,7 +117,7 @@ export class WeatherService {
     if (!place) return;
     const request = this.request = new AbortController();
     this.nextDue = Date.now() + retryDelay;
-    if (!this.state.current) this.publish({ place, current: null, status: 'loading' });
+    if (!this.state.current && this.state.status !== 'loading') this.publish({ place, current: null, status: 'loading' });
     const query = new URLSearchParams({ latitude: String(place.latitude), longitude: String(place.longitude), current: variables,
       timezone: 'UTC', temperature_unit: 'celsius', wind_speed_unit: 'kmh', precipitation_unit: 'mm' });
     try {

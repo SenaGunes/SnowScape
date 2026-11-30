@@ -52,6 +52,31 @@ test('Usable ground excludes packed base and queued overflow, while reserve and 
   assert.ok(Math.abs(snow.getSnowMass() - before - overflow) < 1e-8);
 });
 
+test('Ground paint reuses immobile snow but follows accumulated motion and ridge/crystal changes', () => {
+  const snow = new SnowEngine(640, 480);
+  const depth = snow.heightMap;
+  depth.fill(30);
+  const painted = depth.slice();
+  assert.equal(snow.bankNeedsRepaint(painted, 1), false);
+  depth[30] += .07;
+  assert.equal(snow.bankNeedsRepaint(painted, 1), false);
+  assert.equal(snow.bankNeedsRepaint(painted, 2), true);
+  depth[30] += .06;
+  assert.equal(snow.bankNeedsRepaint(painted, 1), true);
+
+  depth.set(painted);
+  depth[16] = 30.67;
+  const ridge = depth.slice();
+  depth[16] = 30.7;
+  assert.equal(snow.bankNeedsRepaint(ridge, 1), true);
+
+  depth.fill(30);
+  depth[5] = 33.99;
+  const crystals = depth.slice();
+  depth[5] = 34;
+  assert.equal(snow.bankNeedsRepaint(crystals, 1), true);
+});
+
 test('All four weather modes separate flake count, size, speed and signed wind without dropping a depth layer', async () => {
   const { WeatherSystem } = await import('../src/engine/WeatherSystem.ts');
   const profiles = {};

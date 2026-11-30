@@ -2,7 +2,7 @@
 
 SnowScape, Windows 10 ve 11 için etkileşimli bir masaüstü kış dünyasıdır. Şeffaf pencere birincil ekranın çalışma alanına yerleşir. Karla, karakterlerle ve kontrol panelleriyle etkileşime geçebilirsiniz. Boş alanlar, tıklamaları Windows’a geçirir.
 
-## v1.10.0 özellikleri
+## v1.10.1 özellikleri
 
 - Masaüstünün altında katmanlı karlı tepeler, asimetrik orman kümeleri, yaşayan ahşap evler, doğal köy meydanı ve demiryolu. Beş tema, sahne opaklığı ve özel arka plan desteği.
 - Ön ve arka plan kar yağışı, düzensiz kar örtüsü, yoğun kar bölgelerine sırayla giden ve kullanılabilir yığınlar oluşturan küreme araçları.
@@ -27,13 +27,15 @@ Küreme araçları yoğun kar bölgelerine sırayla gider. Bir aracın rotasınd
 
 Windows x64 için sürüm çıktıları `release/` dizinindedir.
 
-- `SnowScape-Setup-1.10.0-x64.exe` ile kurulum yapılır.
-- `SnowScape-Portable-1.10.0-x64.exe` doğrudan çalıştırılır.
+- `SnowScape-Setup-1.10.1-x64.exe` ile kurulum yapılır.
+- `SnowScape-Portable-1.10.1-x64.exe` doğrudan çalıştırılır.
 - `release/SHA256SUMS.txt` iki çalıştırıcının SHA-256 özetini içerir.
 
 Ayarlar, kardan adamlar, kar rezervi ve koleksiyonlar Electron kullanıcı verisi dizinindeki `snowscape-state.json` dosyasında tutulur. Önceki geçerli kayıt aynı dizinde `snowscape-state.json.bak` olarak saklanır. Önceden kaydedilmiş sahne opaklığı yüklenir. Yeni profiller yüzde 72 opaklıkla açılır ve Görünüm kategorisinden ayarlanabilir. Özel arka plan yalnızca SnowScape içinde gösterilir.
 
 **Sistem** kategorisinden Düşük (30 FPS), Dengeli (60 FPS) veya daha yoğun kar ve efektler sunan Yüksek (60 FPS hedefi) profili seçilir. **Tam ekranda otomatik duraklat** isteğe bağlıdır ve varsayılan olarak kapalıdır.
+
+v1.10.1, orman katmanlarını ve çok az değişen kar yüzeyini önbellekten tekrar kullanır. Gerçek kare hızı Windows masaüstü birleştirmesine, ekran yenileme hızına ve sahne yüküne bağlıdır. Karşılaştırmalı sonuçlar [test raporunda](TEST_REPORT.md) yer alır.
 
 **Canlı hava durumu** için sağ alttaki sıcaklığa tıklayın. Şehir ve ilçe arayın veya Windows konumunu bir kez kullanmaya izin verin. Klasik Kış varsayılan sahne modudur. Gösterge iki modda da çalışır. Yalnızca Canlı Hava Durumu, yeni kar yağışını ve rüzgârı gerçek veriye göre değiştirir.
 

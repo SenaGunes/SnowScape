@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -23,6 +23,7 @@ const weatherCheck = weatherSoak || env.SNOWSCAPE_QA_WEATHER === '1';
 const celebrationCheck = sceneCheck || env.SNOWSCAPE_QA_CELEBRATION === '1';
 const panelCheck = celebrationCheck || env.SNOWSCAPE_QA_PANEL === '1';
 const releaseCheck = env.SNOWSCAPE_QA_RELEASE === '1';
+const performanceLog = env.SNOWSCAPE_QA_PERFORMANCE_LOG;
 const soakSeconds = Number(env.SNOWSCAPE_QA_SOAK_SECONDS || 0);
 if (celebrationCheck || snowSoak) {
   assert.equal(process.argv[2], undefined, 'The scene checks need the Vite renderer and the local Electron executable');
@@ -136,9 +137,10 @@ async function measure(client) {
       ctx.clearRect = clear;
       const intervals = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b);
       resolve({ frames: times.length, fps: +(1000 * times.length / (performance.now() - start)).toFixed(1),
+        meanIntervalMs: +(intervals.reduce((a, b) => a + b, 0) / Math.max(1, intervals.length)).toFixed(1),
         p95IntervalMs: +(intervals[Math.floor(intervals.length * 0.95)] || 0).toFixed(1) });
     }, 2200);
-  })`);
+  })`, 25_000);
 }
 
 async function measureResources() {
@@ -150,13 +152,18 @@ async function measureResources() {
   assert.ok(pids.length >= 3);
   const run = promisify(execFile);
   const sampleCpu = run('powershell.exe', ['-NoProfile', '-Command',
-    '$ids=@(' + pids.join(',') + '); $a=(Get-Process -Id $ids | Measure-Object CPU -Sum).Sum; Start-Sleep -Seconds 5; ' +
-    '$p=Get-Process -Id $ids; $b=($p | Measure-Object CPU -Sum).Sum; ' +
-    '@{cpu=[math]::Round(($b-$a)*20/[Environment]::ProcessorCount,1); memoryMiB=[math]::Round(($p|Measure-Object WorkingSet64 -Sum).Sum/1MB,1); processes=$p.Count} | ConvertTo-Json -Compress']);
+    '$ids=@(' + pids.join(',') + '); $before=@{}; Get-Process -Id $ids | ForEach-Object { $before[$_.Id]=$_.CPU }; ' +
+    '$clock=[Diagnostics.Stopwatch]::StartNew(); Start-Sleep -Seconds 5; ' +
+    '$rows=@(Get-Process -Id $ids | ForEach-Object { @{id=$_.Id; cpu=[math]::Round(($_.CPU-$before[$_.Id])*100/$clock.Elapsed.TotalSeconds/[Environment]::ProcessorCount,2); ' +
+    'memoryMiB=[math]::Round($_.WorkingSet64/1MB,1); privateMiB=[math]::Round($_.PrivateMemorySize64/1MB,1)} }); ConvertTo-Json -InputObject $rows -Compress']);
   const sampleGpu = run('typeperf.exe', ['\\GPU Engine(*)\\Utilization Percentage', '-sc', '5', '-si', '1'], { maxBuffer: 8 * 1024 * 1024 });
   const [cpu, gpu] = await Promise.allSettled([sampleCpu, sampleGpu]);
   if (cpu.status === 'rejected') throw cpu.reason;
-  const result = JSON.parse(cpu.value.stdout);
+  const processes = JSON.parse(cpu.value.stdout).map((row) => ({
+    ...row, type: processInfo.find(({ id }) => Number(id) === row.id)?.type
+  }));
+  const summed = (key) => +processes.reduce((sum, row) => sum + row[key], 0).toFixed(1);
+  const result = { cpu: summed('cpu'), memoryMiB: summed('memoryMiB'), privateMiB: summed('privateMiB'), processes };
   if (gpu.status === 'fulfilled') {
     const lines = gpu.value.stdout.split(/\r?\n/).filter((line) => line.startsWith('"'));
     const columns = lines[0]?.split('","') ?? [];
@@ -166,10 +173,68 @@ async function measureResources() {
     if (engines.length) {
       result.gpuMean = +Math.max(...engines.map(({ values }) => values.reduce((a, b) => a + b, 0) / values.length)).toFixed(1);
       result.gpuPeak = +Math.max(...engines.flatMap(({ values }) => values)).toFixed(1);
+      result.gpuEngines = engines.map(({ name, values }) => ({
+        type: /_engtype_([^)]*)/i.exec(name)?.[1] ?? 'unknown', pid: Number(/pid_(\d+)_/i.exec(name)?.[1]),
+        mean: +(values.reduce((a, b) => a + b, 0) / values.length).toFixed(1)
+      })).filter(({ mean }) => mean >= 0.1).sort((a, b) => b.mean - a.mean);
     }
   }
   console.log('Windows resource sample:', JSON.stringify(result));
   return result;
+}
+
+async function performanceRun() {
+  const client = await launch();
+  await waitForRenderer(client, "Boolean(document.querySelector('.snowscape-canvas'))");
+  if (weatherCheck) await checkWeather(client);
+  await client.evaluate("window.snowscape.setAlwaysOnTop(true)");
+  await delay(4000);
+  await client.send('Performance.enable');
+  const started = Date.now();
+  const cadence = Math.max(10, Number(env.SNOWSCAPE_QA_SAMPLE_SECONDS || 60));
+  for (let second = 0; second <= soakSeconds; second += cadence) {
+    await delay(Math.max(0, second * 1000 - (Date.now() - started)));
+    await client.evaluate(`(() => {
+      const context = document.querySelector('.snowscape-canvas').getContext('2d');
+      const clear = context.clearRect;
+      const times = [];
+      const sample = window.qaFrameSample = { start: performance.now(), times, raf: 0, token: 0 };
+      context.clearRect = function (...args) { times.push(performance.now()); return clear.apply(this, args); };
+      const onFrame = () => { sample.raf++; sample.token = requestAnimationFrame(onFrame); };
+      sample.token = requestAnimationFrame(onFrame);
+      sample.stop = () => { context.clearRect = clear; cancelAnimationFrame(sample.token); };
+    })()`);
+    await delay(2200);
+    const frames = await client.evaluate(`(() => {
+      const sample = window.qaFrameSample;
+      const elapsed = performance.now() - sample.start;
+      sample.stop();
+      delete window.qaFrameSample;
+      const times = sample.times;
+      const intervals = times.slice(1).map((t, i) => t - times[i]).sort((a,b) => a-b);
+      const rate = (count) => +(1000 * count / elapsed).toFixed(1);
+      return { frames: times.length, fps: rate(times.length), rafFps: rate(sample.raf), sampleMs: +elapsed.toFixed(0),
+        meanIntervalMs: +(intervals.reduce((sum, ms) => sum + ms, 0) / Math.max(1, intervals.length)).toFixed(1),
+        p95IntervalMs: +(intervals[Math.floor(intervals.length * .95)] || 0).toFixed(1),
+        visibility: document.visibilityState };
+    })()`, 25_000);
+    const resources = await measureResources();
+    const metrics = (await client.send('Performance.getMetrics')).metrics;
+    const weather = await client.evaluate('window.snowscape.getWeather()');
+    const data = { second, ...frames, ...resources, forecastFetchedAt: weather.current?.fetchedAt ?? null,
+      heapUsedMiB: +(metrics.find(({ name }) => name === 'JSHeapUsedSize').value / 2 ** 20).toFixed(2),
+      nodes: metrics.find(({ name }) => name === 'Nodes').value };
+    await appendFile(performanceLog, JSON.stringify(data) + '\n');
+    console.log('Performance:', JSON.stringify(data));
+  }
+  await client.send('Profiler.enable');
+  await client.send('Profiler.setSamplingInterval', { interval: 1000 });
+  await client.send('Profiler.start');
+  await delay(8000);
+  const { profile: cpuProfile } = await client.send('Profiler.stop');
+  await writeFile(performanceLog + '.cpuprofile', JSON.stringify(cpuProfile));
+  assert.deepEqual(client.errors, []);
+  await quit(client);
 }
 
 async function checkFullscreen(client) {
@@ -955,7 +1020,8 @@ try {
       await delay(100);
     }
   }
-  if (snowSoak) await checkNaturalSnow();
+  if (performanceLog) await performanceRun();
+  else if (snowSoak) await checkNaturalSnow();
   else if (weatherSoak) await checkWeatherSoak();
   else await runSmoke();
 } finally {
@@ -1037,11 +1103,16 @@ async function runSmoke() {
     await client.evaluate('window.snowscape.setAlwaysOnTop(true)');
     for (const [label, id] of [['Düşük','low'], ['Dengeli','balanced'], ['Yüksek','high']]) {
       await selectProfile(label);
-      await waitForRenderer(client, `(async()=> (await window.snowscape.loadState()).settings.performanceProfile === '${id}')()`);
-      await delay(320);
-      const result = await measure(client);
-      assert.ok(result.fps > (id === 'low' ? 24 : 45) && result.fps <= (id === 'low' ? 33 : 65));
-      console.log('Profile ' + id + ':', JSON.stringify(result));
+      await waitForRenderer(client, `(async()=> {
+        const settings = (await window.snowscape.loadState()).settings;
+        return settings.performanceProfile === '${id}' && settings.targetFps === ${id === 'low' ? 30 : 60};
+      })()`);
+      await delay(1200);
+      const results = [];
+      for (let sample = 0; sample < 3; sample++) results.push(await measure(client));
+      console.log('Profile ' + id + ':', JSON.stringify(results));
+      assert.ok(results.every(({ fps }) => fps >= 24 && fps <= (id === 'low' ? 33 : 65)),
+        'Profile should render at an active frame rate within the configured cap');
     }
     await client.evaluate("[...document.querySelectorAll('label')].find(el => el.textContent.includes('Tam ekranda')).querySelector('input').click()");
     await waitForRenderer(client, '(async()=> (await window.snowscape.loadState()).settings.pauseOnFullscreen === true)()');

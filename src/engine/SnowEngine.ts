@@ -44,7 +44,10 @@ export class SnowEngine {
   private width = 1280;
   private height = 720;
   private bankPaint?: { theme: ThemePalette; height: number; pixelHeight: number; gradient: CanvasGradient };
-  private bankLayer?: { canvas: HTMLCanvasElement; width: number; height: number; ratio: number; theme: ThemePalette; paintedAt: number };
+  private bankLayer?: {
+    canvas: HTMLCanvasElement; width: number; height: number; ratio: number; theme: ThemePalette;
+    checkedAt: number; depths: Float64Array;
+  };
 
   constructor(width: number, height: number) {
     this.resize(width, height);
@@ -310,7 +313,7 @@ export class SnowEngine {
     for (const flake of this.flakeLayers[layer]) {
       const r = flake.radius * this.weather.size;
       const lit = flake.y > this.height * .55 &&
-        this.lamps.some(({ x, y }) => Math.abs(flake.x - x) < 24 && flake.y >= y - 12 && flake.y < y + 39);
+        this.isLampLit(flake.x, flake.y);
       if (lit !== previousLit) {
         ctx.fillStyle = lit ? '#FFE4AE' : theme.flakeTint;
         previousLit = lit;
@@ -330,6 +333,35 @@ export class SnowEngine {
     ctx.restore();
   }
 
+  private isLampLit(x: number, y: number): boolean {
+    for (const lamp of this.lamps) {
+      if (y >= lamp.y - 12 && y < lamp.y + 39 && Math.abs(x - lamp.x) < 24) return true;
+    }
+    return false;
+  }
+
+  private bankNeedsRepaint(previous: Float64Array, ratio: number): boolean {
+    const current = this.heightMap;
+    if (current.length !== previous.length) return true;
+    // Accumulate movement against the last painted surface, not the previous tick.
+    // Reuse subpixel changes unless they reveal/hide a ridge or a crystal.
+    const tolerance = 0.125 / ratio;
+    for (let i = 0; i < current.length; i++) {
+      if (Math.abs(current[i] - previous[i]) >= tolerance) return true;
+    }
+    for (let i = 4; i < current.length - 4; i += 4) {
+      if (current[i] < 28 && previous[i] < 28) continue;
+      const slope = current[i + 4] - current[i - 4];
+      const oldSlope = previous[i + 4] - previous[i - 4];
+      if ((current[i] >= 28 && slope >= .68) !== (previous[i] >= 28 && oldSlope >= .68) ||
+          (current[i] >= 28 && slope <= -.68) !== (previous[i] >= 28 && oldSlope <= -.68)) return true;
+    }
+    for (let i = 5; i < current.length - 3; i += 6 + i % 7) {
+      if ((current[i] >= 34) !== (previous[i] >= 34)) return true;
+    }
+    return false;
+  }
+
   public draw(
     ctx: CanvasRenderingContext2D,
     width: number,
@@ -342,19 +374,24 @@ export class SnowEngine {
     const top = Math.max(0, height - MAX_SNOW_HEIGHT - 3);
     const ratio = ctx.canvas.width / width;
     let layer = this.bankLayer;
-    if (!layer || layer.width !== width || layer.height !== height || layer.ratio !== ratio || layer.theme !== theme) {
+    const rebuilt = !layer || layer.width !== width || layer.height !== height || layer.ratio !== ratio || layer.theme !== theme;
+    if (!layer || rebuilt) {
       const canvas = layer?.canvas ?? ctx.canvas.ownerDocument.createElement('canvas');
       canvas.width = ctx.canvas.width;
       canvas.height = Math.ceil((height - top) * ratio);
-      layer = this.bankLayer = { canvas, width, height, ratio, theme, paintedAt: -Infinity };
+      layer = this.bankLayer = { canvas, width, height, ratio, theme, checkedAt: -Infinity,
+        depths: new Float64Array(this.heightMap.length) };
       this.bankPaint = undefined;
     }
-    if (time - layer.paintedAt >= 1 / 30 - .002) {
-      const paint = layer.canvas.getContext('2d')!;
-      paint.setTransform(ratio, 0, 0, ratio, 0, -top * ratio);
-      paint.clearRect(0, top, width, layer.canvas.height / ratio);
-      this.paintBank(paint, width, height, theme);
-      layer.paintedAt = time;
+    if (time - layer.checkedAt >= 1 / 30 - .002) {
+      layer.checkedAt = time;
+      if (rebuilt || this.bankNeedsRepaint(layer.depths, ratio)) {
+        const paint = layer.canvas.getContext('2d')!;
+        paint.setTransform(ratio, 0, 0, ratio, 0, -top * ratio);
+        paint.clearRect(0, top, width, layer.canvas.height / ratio);
+        this.paintBank(paint, width, height, theme);
+        layer.depths.set(this.heightMap);
+      }
     }
     ctx.drawImage(layer.canvas, 0, top, width, layer.canvas.height / ratio);
   }

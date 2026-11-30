@@ -56,13 +56,28 @@ interface VillageHouse {
   windows: VillageWindow[];
 }
 
+interface ForestLayer {
+  trees: WinterTree[];
+  canvas: HTMLCanvasElement;
+  paintedAngles: Float64Array;
+  paintedSnow: Uint8Array;
+  angles: Float64Array;
+  top: number;
+  bottom: number;
+  ratio: number;
+  opacity: number;
+}
+
 export class SceneRenderer {
   private distant = document.createElement('canvas');
   private foreground = document.createElement('canvas');
   private wallpaper: HTMLImageElement | null = null;
   private wallpaperUrl: string | null = null;
-  private key = '';
+  private layoutWidth = 0;
+  private layoutHeight = 0;
+  private layoutTheme?: ThemePalette;
   private veilPaint?: { height: number; pixelHeight: number; gradient: CanvasGradient };
+  private forest = new Map<WinterTree['layer'], ForestLayer>();
   private treeStamps = new Map<number, HTMLCanvasElement>();
   private windowGlowStamp: HTMLCanvasElement | null = null;
   private driftStamps: HTMLCanvasElement[] = [];
@@ -155,9 +170,10 @@ export class SceneRenderer {
     ctx.fill();
   }
 
-  private drawTree(ctx: CanvasRenderingContext2D, theme: ThemePalette, tree: WinterTree): void {
+  private drawTree(ctx: CanvasRenderingContext2D, theme: ThemePalette, tree: WinterTree, layer: number,
+    ratio: number, top: number, angle: number): void {
     const snowStep = Math.round(tree.snow / 8);
-    const key = snowStep * 9 + tree.tone * 3 + ['back', 'middle', 'front'].indexOf(tree.layer);
+    const key = snowStep * 9 + tree.tone * 3 + layer;
     let stamp = this.treeStamps.get(key);
     if (!stamp) {
       stamp = document.createElement('canvas');
@@ -169,13 +185,11 @@ export class SceneRenderer {
       this.paintTree(paint, theme, snowStep / 12, tree.tone);
       this.treeStamps.set(key, stamp);
     }
-    ctx.save();
-    ctx.translate(tree.x, tree.y);
-    ctx.scale(tree.scale * tree.width, tree.scale);
-    ctx.rotate(0.023 * tree.snow / 96 + Math.sin(tree.sway * 24) * tree.sway * tree.impulse * 0.22
-      + Math.sin(this.elapsed * .72 + tree.x * .008) * this.breeze * .008);
+    const cosine = Math.cos(angle), sine = Math.sin(angle);
+    const scaleY = tree.scale * ratio, scaleX = scaleY * tree.width;
+    ctx.setTransform(scaleX * cosine, scaleY * sine, -scaleX * sine, scaleY * cosine,
+      tree.x * ratio, (tree.y - top) * ratio);
     ctx.drawImage(stamp, -28, -68, 56, 78);
-    ctx.restore();
   }
 
   private paintTree(ctx: CanvasRenderingContext2D, theme: ThemePalette, load: number, tone: number, plaza = false): void {
@@ -662,6 +676,7 @@ export class SceneRenderer {
     this.driftBanks = [];
     this.plazaOrnamentSlots = [];
     this.treeStamps.clear();
+    this.forest.clear();
     const unit = landscapeBand(h);
     this.layerTop = Math.max(0, Math.floor(h - unit * 1.13 - 15));
     for (const layer of [this.distant, this.foreground]) {
@@ -748,9 +763,10 @@ export class SceneRenderer {
   }
 
   public draw(ctx: CanvasRenderingContext2D, w: number, h: number, theme: ThemePalette, opacity: number, wallpaperOpacity: number): void {
-    const key = [w, h, theme.id].join(':');
-    if (key !== this.key) {
-      this.key = key;
+    if (w !== this.layoutWidth || h !== this.layoutHeight || theme !== this.layoutTheme) {
+      this.layoutWidth = w;
+      this.layoutHeight = h;
+      this.layoutTheme = theme;
       this.rebuild(w, h, theme);
     }
     this.enabled = opacity > 0;
@@ -793,12 +809,54 @@ export class SceneRenderer {
   }
 
   private drawTrees(ctx: CanvasRenderingContext2D, theme: ThemePalette, layer: WinterTree['layer']): void {
-    ctx.save();
-    ctx.globalAlpha *= layer === 'back' ? .72 : layer === 'middle' ? .88 : 1;
-    for (const tree of this.treeSnow.trees) {
-      if (tree.layer === layer) this.drawTree(ctx, theme, tree);
+    let band = this.forest.get(layer);
+    if (!band) {
+      const trees = this.treeSnow.trees.filter((tree) => tree.layer === layer);
+      const paintedAngles = new Float64Array(trees.length);
+      band = { trees, paintedAngles, angles: new Float64Array(trees.length), paintedSnow: new Uint8Array(trees.length),
+        canvas: ctx.canvas.ownerDocument.createElement('canvas'), ratio: 0, opacity: 0,
+        top: Math.max(0, Math.min(...trees.map((tree) => tree.y - tree.scale * 80))),
+        bottom: Math.min(this.layoutHeight, Math.max(...trees.map((tree) => tree.y + tree.scale * 27))) };
+      this.forest.set(layer, band);
     }
-    ctx.restore();
+    const ratio = ctx.getTransform().a;
+    const index = layer === 'back' ? 0 : layer === 'middle' ? 1 : 2;
+    const originalAlpha = ctx.globalAlpha;
+    const opacity = originalAlpha * (index === 0 ? .72 : index === 1 ? .88 : 1);
+    let repaint = band.opacity !== opacity || band.ratio !== ratio;
+    const time = this.elapsed * .72;
+    for (let i = 0; i < band.trees.length; i++) {
+      const tree = band.trees[i];
+      const angle = .023 * tree.snow / 96 + (tree.sway > 0 ? Math.sin(tree.sway * 24) * tree.sway * tree.impulse * .22 : 0)
+        + Math.sin(time + tree.x * .008) * this.breeze * .008;
+      band.angles[i] = angle;
+      // Reuse paint only while sway stays below one eighth of a device pixel.
+      if (tree.sway > 0 || band.paintedSnow[i] !== Math.round(tree.snow / 8) ||
+          Math.abs(angle - band.paintedAngles[i]) * 80 * tree.scale * ratio >= .125) repaint = true;
+    }
+    const top = Math.floor(band.top * ratio) / ratio;
+    if (repaint) {
+      const pixelHeight = Math.ceil((band.bottom - top) * ratio);
+      if (band.canvas.width !== ctx.canvas.width || band.canvas.height !== pixelHeight) {
+        band.canvas.width = ctx.canvas.width;
+        band.canvas.height = pixelHeight;
+      }
+      const paint = band.canvas.getContext('2d')!;
+      paint.resetTransform();
+      paint.clearRect(0, 0, band.canvas.width, pixelHeight);
+      paint.globalAlpha = opacity;
+      for (let i = 0; i < band.trees.length; i++) {
+        const tree = band.trees[i];
+        this.drawTree(paint, theme, tree, index, ratio, top, band.angles[i]);
+        band.paintedSnow[i] = Math.round(tree.snow / 8);
+      }
+      band.paintedAngles.set(band.angles);
+      band.opacity = opacity;
+      band.ratio = ratio;
+    }
+    ctx.globalAlpha = 1;
+    ctx.drawImage(band.canvas, 0, top, band.canvas.width / ratio, band.canvas.height / ratio);
+    ctx.globalAlpha = originalAlpha;
   }
 
   public drawForeground(ctx: CanvasRenderingContext2D, opacity: number, theme: ThemePalette, snow: SnowEngine,

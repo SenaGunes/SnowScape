@@ -11,6 +11,31 @@ const response = { current: { temperature_2m: -3.4, apparent_temperature: -8, we
   is_day: 0, precipitation: .5, snowfall: .3, wind_speed_10m: 28, wind_direction_10m: 270 } };
 const index = resolve('build/weather-places.tsv.gz');
 
+test('Selecting a place emits one loading update and visibility changes do not duplicate requests', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'snowscape-weather-test-'));
+  const states = [];
+  const requests = [];
+  const service = new WeatherService(join(folder, 'cache.json'), index, (state) => states.push(state.status), async (_url, init) => {
+    requests.push(init.signal);
+    return Response.json(response);
+  });
+  try {
+    service.setVisible(true);
+    assert.equal(service.select(place), true);
+    service.setVisible(true);
+    await flush();
+    assert.deepEqual(states, ['loading', 'current']);
+    service.setVisible(false);
+    service.setVisible(true);
+    await flush();
+    assert.equal(requests.length, 1);
+    assert.deepEqual(states, ['loading', 'current']);
+  } finally {
+    service.setVisible(false);
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 test('A location is required, weather refreshes after 15 minutes, offline is cached and a re-open keeps the same district', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const folder = await mkdtemp(join(tmpdir(), 'snowscape-weather-test-'));

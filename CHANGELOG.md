@@ -1,5 +1,12 @@
 # Değişiklik Günlüğü
 
+## [1.10.1] — Performans ve düzeltmeler
+
+- Orman katmanlarının boyaması yeniden kullanılıyor. Rüzgâr ve kar yükü görünür hareket oluşturduğunda katman yenileniyor. Ağaç sallamada her çizim güncel kalıyor.
+- Kar yüzeyi, fiziksel birikim hareket etmeye devam ederken piksel altındaki değişikliklerde önceki çizimi kullanıyor. Kar kristali ve sırt görünürlüğü değiştiğinde çizim yenileniyor.
+- Sokak lambası etkisindeki kar taneleri için geçici geri çağrılar kaldırıldı. Yapılandırılmış hava konumu ilk isteğinde arayüze bir kez yükleniyor durumu gönderiyor.
+- Windows süreç, GPU motoru ve kare süresi ölçümü düzenli örnekler alabiliyor. Yeni regresyonlar zemin önbelleğini ve hava durumu bildirimlerini kapsıyor.
+
 ## [1.10.0] — Aşama 4.2
 
 - Sağ alt çubuk gerçek sıcaklığı ve hava simgesini gösteriyor. Ayrıntı panelinde hissedilen sıcaklık, yağış, rüzgâr ve son güncelleme var. Kar rezervi ve zemin sayaçları Kar ve Fizik ayarlarına taşındı.
