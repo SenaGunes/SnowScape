@@ -1,5 +1,61 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.10.0 — Aşama 4.2
+
+Windows 10 x64 (19045), Electron 33.4.11 ve 1853 × 1080 çalışma alanı. TypeScript denetimi, 33 motor testi ve iki servis testi geçti. Önceki sürüm bu oturumun başında aynı makinede tekrar ölçüldü.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Canlı istek | Open-Meteo üzerinden İstanbul/Kadıköy için gerçek sıcaklık, hissedilen sıcaklık, yağış, rüzgâr ve WMO kodu alındı. Klasik Kış’ta gösterge veri alırken kullanıcı kar ayarları geçerli kaldı. Canlı moda geçilince yağmurlu koşulda yeni kar kademeli olarak sıfıra indi. |
+| Konum izni | Windows onay iletişim kutusu test örneğinde kapatıldı ve konum oluşmadı. Aynı akışta şehir ve ilçe elle seçilebildi. Çevrim dışı GeoNames araması ve yaklaşık koordinatların ilçe adına eşlenmesi servis testinde doğrulandı. |
+| Çevrim dışı ve API hatası | Başlangıçta gösterge boştu. Çevrim dışında son sıcaklık korundu ve eski veri işareti çıktı. 503 yanıtında son veri korundu, bir dakikada tek yeniden deneme yapıldı ve tekrar hata alınca normal yenileme aralığına dönüldü. Bozuk önbellek ve gecikmiş yanıtla konum silme servis testinden geçti. |
+| Uyku olayı | Electron ana sürecinde askıya alma ve devam etme olayları simüle edildi. Askıda sıfır kare çizildi ve devam etmede katman yeniden çalıştı. |
+
+### 20 dakikalık çalışma testi
+
+Dağıtım öncesi Electron derlemesi, görünür Dengeli profilde geçici kayıtla 1.200 saniye kesintisiz çalıştı. Canlı Open-Meteo önbelleğinin zaman damgası ilk istekten 900,3 saniye sonra yenilendi. Test sonunda uygulama kapatılıp yeniden açıldı ve İstanbul/Kadıköy tercihi korundu. Yeniden açma dahil testin toplamı 1.213 saniyeydi ve işlenmemiş ekran hatası görülmedi.
+
+| Ölçüm | Başlangıç | 20 dakika sonunda |
+| --- | ---: | ---: |
+| FPS | 47,2 | 45,0 |
+| p95 kare aralığı | 25,4 ms | 32,1 ms |
+| CPU | %12,2 | %13,8 |
+| En yoğun GPU motoru ortalaması | %44,8 | %43,7 |
+| RAM çalışma kümesi | 471,5 MiB | 417,6 MiB |
+
+FPS ve kare aralığı her uçta 2,2 saniyelik Canvas örneğinden, CPU/GPU ve RAM dört Electron sürecinin 5 saniyelik Windows örneğinden alındı. Bu koşuda bellek çalışma kümesi 53,9 MiB azaldı ve 60 FPS hedefi iki örnekte de karşılanmadı.
+
+### Portable performans karşılaştırması
+
+| 1853 × 1080, Dengeli | v1.9.1 | v1.10.0 |
+| --- | ---: | ---: |
+| Kararlı FPS | 51,3–51,7 | 58,5–58,6 |
+| p95 kare aralığı | 26,4–27,7 ms | 21,1–24,3 ms |
+| CPU | %12,8 | %13,0 |
+| En yoğun GPU motoru ortalaması | %44,3 | %44,8 |
+| RAM çalışma kümesi | 385,0 MiB | 427,2 MiB |
+
+İki paket aynı makinede ve geçici kayıtla ölçüldü. v1.10.0 örneği canlı veriyi bir kez aldıktan sonra Klasik Kış sahnesinde çalıştı. Kısa örneklerde kare hızı arttı, CPU ve GPU benzer kaldı ve bellek çalışma kümesi 42,2 MiB daha yüksekti.
+
+### Windows masaüstü ve profiller
+
+- Portable ve paketlenmiş uygulama açıldı. Duraklatma ve gizlemede sıfır kare çizildi. Gerçek, kenarlıksız tam ekran WinForms penceresi isteğe bağlı otomatik duraklatmayı tetikledi ve kapanınca sahne döndü. İkinci örnek ilk örneğe yönlendi. Şeffaf gökyüzü tıklamaları alttaki uygulamaya, görev çubuğu Explorer’a, kontrol çubuğu SnowScape’e yönlendi.
+- 1366 × 768, 1600 × 900, 1920 × 1080, 2560 × 1440 ve 3840 × 2160 ile %125 ve %150 eşdeğer görünümler Chromium’da emüle edildi. Hava durumu, ayarlar ve sağ alt denetimler görünüm içinde kaldı.
+- Önceki kardan adam kaydı açıldı. Bozuk ana kayıt saklandı ve yedekten okundu. Zorla kapatmada son diske yazılan kayıt korundu. Normal kapanışta test örneğinin izlenen Electron süreçleri sona erdi.
+- Paketlenmiş uygulamanın ayrı profil koşusunda Düşük 29,9 FPS (p95 33,6 ms), Dengeli 51,7 FPS (p95 22,6 ms) ve Yüksek 48,4 FPS (p95 25,3 ms) ölçüldü. Dengeli ve Yüksek için 60 FPS bu koşuda karşılanmadı.
+
+### Kar ve köy regresyonu
+
+- Gerçek Electron sahnesinde dal ve çatı karı zemine düştü. İki araç sırayla en yoğun bölgeye girdi ve ekran dışına çıktı. İlk görevde örnek bölge 78’den 56,9 piksele indi ve toplama yığını 27,8’den 78 piksele çıktı. Bölge yoğun kaldığı için ikinci araç aynı bölgeye döndü. Son koşuda temizleme sırasında 48,1 FPS ve p95 27,9 ms ölçüldü.
+- Tren, kuşlar ve hayvanlar çizildi. Kızak yükselip alçalarak sahneden ayrıldı. Hediyenin düşme, sekme ve açılma evreleri izlendi. İki süs sırasıyla tıklamayla ve sürüklemeyle ağaca yerleştirildi. Kar süpürme ölçümünde kütle farkı yaklaşık 10⁻¹¹ model birimiydi.
+- Kardan adamda 16 kıyafet/ölçek kombinasyonu ve üç panel boyutu doğrulandı. Şapka karı zemine aktı. Pırıltı hareket durduğunda yeni parçacık üretmedi. Gevşek kar topu silindiğinde fizik gövdesi kaldırıldı ve kayıtlı kardan adam korundu. On ikinci ağaç süsü kutlamayı tetikledi. Koleksiyonda 28 önizleme, beş kategoride etkin öğeler ve yeniden yüklemede korunan seçimler doğrulandı.
+- Ekran görüntüleri [hava durumu](artifacts/snowscape-1.10.0-weather.png), [köy](artifacts/snowscape-1.10.0-village.png) ve [koleksiyon](artifacts/snowscape-1.10.0-collection.png) görünümlerini içerir.
+
+### Yayın paketi
+
+- Windows x64 Setup ve Portable arşivlerinin bütünlük denetimi geçti. Setup sihirbazı açıldı. İki EXE’nin Windows simgesi kaynak SnowScape simgesiyle eşleşti. Paket kaynak kodu, testler, kaynak haritaları ve günlük dosyaları içermiyor. SHA-256 değerleri `release/SHA256SUMS.txt` dosyasında.
+- Windows 11, fiziksel uyku, otomatik konumda başarılı kişisel koordinat alımı ve donanım ekranı/DPI değişimi denenmedi. Yalıtılmış kurulum ortamı bulunmadığı için mevcut Windows kurulumunda tam Setup kurulumu, yükseltme, kaldırma ve yeni kısayol/tepsi simgelerinin görsel denetimi yapılmadı. EXE dosyaları kod imzası taşımıyor.
+
 ## 1.9.1 — Aşama 4.1
 
 Windows 10 x64 (19045), Electron 33.4.11 ve 1853 × 1080 çalışma alanı. TypeScript denetimi ve 32 motor testi geçti.

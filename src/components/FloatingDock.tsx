@@ -1,11 +1,13 @@
 import React from 'react';
 import type { SystemRuntimeState } from '../../shared/types';
 import type { ThemePalette } from '../themes/themes';
+import type { WeatherState } from '../../shared/liveWeather';
+import { WeatherIndicator } from './LiveWeather';
 
 interface FloatingDockProps {
   theme: ThemePalette;
-  snowReserve: number;
-  groundSnow: number;
+  weather: WeatherState;
+  onOpenWeather: () => void;
   runtime: SystemRuntimeState;
   settingsOpen: boolean;
   treeOpen: boolean;
@@ -19,8 +21,8 @@ interface FloatingDockProps {
 
 export const FloatingDock = React.memo(function FloatingDock({
   theme,
-  snowReserve,
-  groundSnow,
+  weather,
+  onOpenWeather,
   runtime,
   settingsOpen,
   treeOpen, rewardsOpen, onToggleTree, onToggleRewards,
@@ -38,18 +40,7 @@ export const FloatingDock = React.memo(function FloatingDock({
       }}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <span
-        className="snow-reserve-badge"
-        style={{ background: theme.uiAccentSoft, color: theme.uiText }}
-        title={`Rezervde ${snowReserve} birim, zeminde toplanabilir ${groundSnow} birim kar var. Düğme rezervden 3 birim kullanır.`}
-      >
-        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-          <path d="M10 2v16M3.1 6l13.8 8M3.1 14l13.8-8M8 4l2 2 2-2M8 16l2-2 2 2" />
-        </svg> {snowReserve}
-      </span>
-      <span className="ground-snow-badge" title="Zeminde toplanabilir kar" aria-label={`Zeminde ${groundSnow} birim kar`}>
-        Zemin <strong>{groundSnow}</strong>
-      </span>
+      <WeatherIndicator state={weather} onOpen={onOpenWeather} />
 
       <button
         type="button" className="dock-btn ornament-toggle" title="Ağaç süsleri" aria-label="Ağaç süsleri"

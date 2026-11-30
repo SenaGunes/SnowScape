@@ -1,9 +1,9 @@
-# SnowScape v1.9.1 kullanım kılavuzu
+# SnowScape v1.10.0 kullanım kılavuzu
 
 ## Başlatma
 
-- **Kurulumlu sürüm** için `SnowScape-Setup-1.9.1-x64.exe` dosyasını açıp sihirbazı izleyin.
-- **Portable sürüm** için `SnowScape-Portable-1.9.1-x64.exe` dosyasını doğrudan açın. Bu sürüm de kayıtları Windows kullanıcı profilinde saklar.
+- **Kurulumlu sürüm** için `SnowScape-Setup-1.10.0-x64.exe` dosyasını açıp sihirbazı izleyin.
+- **Portable sürüm** için `SnowScape-Portable-1.10.0-x64.exe` dosyasını doğrudan açın. Bu sürüm de kayıtları Windows kullanıcı profilinde saklar.
 - Dosya özetini denetlemek için PowerShell’de `Get-FileHash -Algorithm SHA256 <dosya>` komutunu kullanın. Sonucu `SHA256SUMS.txt` ile karşılaştırın.
 
 ## Masaüstünde oynama
@@ -15,7 +15,13 @@
 
 **Duraklat** sahneyi dondurur. **Gizle** katmanı kaldırır. Görev çubuğundaki SnowScape tepsi simgesinden tekrar gösterebilir veya **Çıkış** ile uygulamayı kapatabilirsiniz.
 
-Sağ alttaki kar tanesi rezervi, **Zemin** sayacı ise kar örtüsünden toplanabilen miktarı gösterir. Dar görünümde iki değer rezervin üzerine gelince görünür.
+**Ayarlar → Kar ve Fizik** içinde rezervi ve zeminden toplanabilen karı görebilirsiniz.
+
+## Hava durumu ve konum
+
+Sağ alttaki sıcaklığa tıklayıp **Şehir** ve isterseniz **İlçe** alanlarını doldurun. Alternatif olarak **Windows konumunu kullan** düğmesine basıp onay verebilirsiniz. Windows konum erişimi kapalıysa elle seçim kullanılabilir. Konumu kaldırmak için **Konumu sil** düğmesini kullanın.
+
+Sıcaklığın üzerine geldiğinizde hissedilen sıcaklık, yağış, rüzgâr ve son güncelleme görünür. **Klasik Kış** her zamanki kar ve rüzgâr ayarlarını kullanır. **Canlı Hava Durumu** yeni yağan karı ve rüzgârı güncel koşullara uyarlar. Bağlantı kesildiğinde son alınan sıcaklık eski veri olarak işaretlenir.
 
 ## Kayıtlar
 

@@ -1,4 +1,5 @@
 import { WeatherSystem } from './engine/WeatherSystem';
+import { EMPTY_WEATHER, WEATHER_SIMULATION_MAX_AGE, liveSnowControls, type WeatherState } from '../shared/liveWeather';
 import { PERFORMANCE_PROFILES, resolvePerformanceProfile } from '../shared/performance';
 import { ballSnowMass, SNOW_PER_RESERVE, splitSnowCredit } from '../shared/snowMass';
 import { GIFT_REWARDS } from '../shared/giftRewards';
@@ -52,6 +53,8 @@ export const App: React.FC = () => {
 
   const [state, setState] = useState<SnowScapeState>(DEFAULT_STATE);
   const [groundSnow, setGroundSnow] = useState(0);
+  const [liveWeather, setLiveWeather] = useState<WeatherState>(EMPTY_WEATHER);
+  const [weatherEntry, setWeatherEntry] = useState(false);
   const [runtime, setRuntime] = useState<SystemRuntimeState>({ paused: false, hidden: false });
   const stopped = runtime.paused || runtime.hidden || runtime.systemPaused === true;
   const [selectedSnowmanId, setSelectedSnowmanId] = useState<string | null>(null);
@@ -72,6 +75,7 @@ export const App: React.FC = () => {
   viewportRef.current = viewport;
   const stateRef = useRef(state);
   stateRef.current = state;
+  const liveWeatherRef = useRef<{ current: WeatherState['current']; input: ReturnType<typeof liveSnowControls> | null }>({ current: null, input: null });
   const selectedIdRef = useRef(selectedSnowmanId);
   selectedIdRef.current = selectedSnowmanId;
   const settingsOpenRef = useRef(settingsOpen);
@@ -262,6 +266,34 @@ export const App: React.FC = () => {
 
   // Keep sound, wallpaper, and plow count synced with settings
   useEffect(() => {
+    const api = window.snowscape;
+    if (!api?.getWeather) return;
+    let mounted = true;
+    let receivedUpdate = false;
+    const receive = (value: WeatherState | undefined) => {
+      if (!mounted || !value) return;
+      liveWeatherRef.current = { current: value.current, input: value.current ? liveSnowControls(value.current) : null };
+      setLiveWeather(value);
+    };
+    const unsubscribe = api.onWeatherChanged((value) => { receivedUpdate = true; receive(value); });
+    void api.getWeather().then((value) => { if (!receivedUpdate) receive(value); }).catch(() => {});
+    const network = () => api.setWeatherOnline(navigator.onLine);
+    window.addEventListener('online', network);
+    window.addEventListener('offline', network);
+    network();
+    return () => {
+      mounted = false;
+      unsubscribe();
+      window.removeEventListener('online', network);
+      window.removeEventListener('offline', network);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (settingsOpen) setGroundSnow(Math.floor((snowRef.current?.getUsableSnowMass() ?? 0) / SNOW_PER_RESERVE));
+  }, [settingsOpen]);
+
+  useEffect(() => {
     const s = state.settings;
     sceneRef.current?.setCustomWallpaper(s.customWallpaperUrl);
     plowsRef.current?.syncCount(s.plowCount, viewport.width);
@@ -326,9 +358,14 @@ export const App: React.FC = () => {
 
       // Update simulation systems
       const settings = curState.settings;
-      const weather = weatherSystem.update(dt, settings.weatherMode);
-      const precipitation = settings.snowDensity / 100 * weather.accumulation;
-      scene.update(dt, settings.windStrength);
+      const live = liveWeatherRef.current;
+      const current = settings.liveWeatherScene && live.current && Date.now() - live.current.fetchedAt < WEATHER_SIMULATION_MAX_AGE
+        ? live.input : null;
+      const { density, wind } = weatherSystem.controls(dt, current?.density ?? settings.snowDensity,
+        current?.wind ?? settings.windStrength, current !== null);
+      const weather = weatherSystem.update(dt, current?.mode ?? settings.weatherMode);
+      const precipitation = density / 100 * weather.accumulation;
+      scene.update(dt, wind);
       const pointer = pointerRef.current;
       const previousPointer = snowPointer.current;
       snowPointer.current = settings.pointerSnowEnabled ? pointer : null;
@@ -336,7 +373,7 @@ export const App: React.FC = () => {
       const dy = previousPointer ? pointer.y - previousPointer.y : 0;
       const wake = settings.pointerSnowEnabled && dx * dx + dy * dy >= 1 && dx * dx + dy * dy < 130 ** 2
         ? { ...pointer, dx, dy } : undefined;
-      snow.update(dt, settings.snowDensity, settings.windStrength, low, weather,
+      snow.update(dt, density, wind, low, weather,
         settings.backgroundOpacity > 0 ? scene.lamps : [], wake, profile.flakes);
       particles.setBudget(profile.particles);
       const treeOverflow = scene.treeSnow.update(dt, precipitation * 100, snow);
@@ -413,10 +450,10 @@ export const App: React.FC = () => {
       if (settings.soundEnabled && settings.soundVolume > 0) {
         const rolling = balls.some(({ body, radius }) => Math.abs(body.velocity.x) > .6 &&
           body.position.y + radius >= snow.getSurfaceY(body.position.x) - 5);
-        soundRef.current?.updateActivity(rolling, plows.getPlows().some((plow) => plow.mode === 'clear'), dt, settings.windStrength);
+        soundRef.current?.updateActivity(rolling, plows.getPlows().some((plow) => plow.mode === 'clear'), dt, wind);
       }
-      particles.update(dt, curState.settings.windStrength);
-      if (now >= nextGroundSample) {
+      particles.update(dt, wind);
+      if (settingsOpenRef.current && now >= nextGroundSample) {
         nextGroundSample = now + 900;
         setGroundSnow(Math.floor(snow.getUsableSnowMass() / SNOW_PER_RESERVE));
       }
@@ -929,7 +966,12 @@ export const App: React.FC = () => {
     setRewardsOpen((open) => !open); setCollectionOpen(false); setSettingsOpen(false); setSelectedOrnament(null);
   }, []);
   const toggleSettings = useCallback(() => {
+    setWeatherEntry(false);
     setSettingsOpen((open) => !open); setCollectionOpen(false); setRewardsOpen(false); setSelectedOrnament(null);
+  }, []);
+  const openWeatherSettings = useCallback(() => {
+    setWeatherEntry(true);
+    setSettingsOpen(true); setCollectionOpen(false); setRewardsOpen(false); setSelectedOrnament(null);
   }, []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const spawnFromDock = useCallback(() => { if (!stopped) spawnSnowballFromReserve(); }, [stopped, spawnSnowballFromReserve]);
@@ -1016,7 +1058,12 @@ export const App: React.FC = () => {
 
       {settingsOpen && (
         <SettingsDrawer
+          key={weatherEntry ? 'weather' : 'settings'}
           settings={state.settings}
+          weather={liveWeather}
+          reserve={state.snowReserve}
+          ground={groundSnow}
+          initialCategory={weatherEntry ? 'Kar ve Fizik' : undefined}
           runtime={runtime}
           theme={theme}
           onChange={updateSettings}
@@ -1031,8 +1078,8 @@ export const App: React.FC = () => {
 
       <FloatingDock
         theme={theme}
-        snowReserve={Math.floor(state.snowReserve)}
-        groundSnow={groundSnow}
+        weather={liveWeather}
+        onOpenWeather={openWeatherSettings}
         runtime={runtime}
         settingsOpen={settingsOpen}
         treeOpen={collectionOpen}

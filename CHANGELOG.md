@@ -1,5 +1,12 @@
 # Değişiklik Günlüğü
 
+## [1.10.0] — Aşama 4.2
+
+- Sağ alt çubuk gerçek sıcaklığı ve hava simgesini gösteriyor. Ayrıntı panelinde hissedilen sıcaklık, yağış, rüzgâr ve son güncelleme var. Kar rezervi ve zemin sayaçları Kar ve Fizik ayarlarına taşındı.
+- Open-Meteo verisi 15 dakikada bir yenileniyor. Konum Windows üzerinden açık onayla veya şehir ve ilçe aramasıyla seçilebiliyor. GeoNames dizini çevrim dışı konum aramasını destekliyor.
+- Klasik Kış varsayılan. Canlı Hava Durumu seçili ve veri yeterince yeniyse, yeni kar ve rüzgâr kademeli olarak gözlenen koşullara uyuyor. Çevrim dışında son sıcaklık eski veri etiketiyle gösteriliyor.
+- Kar taneleri çizim katmanlarına simülasyon sırasında ayrılıyor. Zemin sayacı yalnızca ayar paneli açıkken örnekleniyor. Hava durumu için tek yenileme zamanlayıcısı kullanılıyor ve pencere gizliyken periyodik sorgu duruyor.
+
 ## [1.9.1] — Aşama 4.1
 
 - Kontrol çubuğu, kar topu düğmesinde kullanılan rezervi ve zemindeki toplanabilir karı ayrı gösteriyor. Dolu rezervin üstüne gelen kar zemine dönüyor. Sığ eğimlerde kar yerinde kalıyor ve doğal yığınlar şeklini daha uzun süre koruyor.

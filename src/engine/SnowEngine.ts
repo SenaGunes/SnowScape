@@ -37,6 +37,7 @@ export class SnowEngine {
   private windLean = 0;
   private lamps: readonly { x: number; y: number }[] = [];
   private flakes: Snowflake[] = [];
+  private readonly flakeLayers: [Snowflake[], Snowflake[], Snowflake[]] = [[], [], []];
   private heightMap: Float64Array = new Float64Array(0);
   private shelter = new Float32Array(0);
   private pendingSnow = 0;
@@ -235,6 +236,7 @@ export class SnowEngine {
 
     const windPxPerSec = windStrength * 1.45 * weather.wind;
     this.windLean = Math.max(-.68, Math.min(.68, -windPxPerSec / 150));
+    for (const layer of this.flakeLayers) layer.length = 0;
     for (let i = 0; i < this.flakes.length; i++) {
       const f = this.flakes[i];
       f.driftPhase += dt * (1.1 + f.depth * 0.35);
@@ -257,6 +259,7 @@ export class SnowEngine {
       if (f.y >= this.height - 80 && f.y >= this.getSurfaceY(f.x)) {
         this.createFlake(-8, f);
       }
+      if (f.y >= -8 && f.x >= -8 && f.x <= this.width + 8) this.flakeLayers[f.depth].push(f);
     }
 
     // Gentle snowbank smoothing diffusion so drifts look soft and organic
@@ -304,8 +307,7 @@ export class SnowEngine {
     ctx.save();
     ctx.fillStyle = theme.flakeTint;
     let previousLit = false;
-    for (const flake of this.flakes) {
-      if (flake.depth !== layer || flake.y < -8 || flake.x < -8 || flake.x > this.width + 8) continue;
+    for (const flake of this.flakeLayers[layer]) {
       const r = flake.radius * this.weather.size;
       const lit = flake.y > this.height * .55 &&
         this.lamps.some(({ x, y }) => Math.abs(flake.x - x) < 24 && flake.y >= y - 12 && flake.y < y + 39);

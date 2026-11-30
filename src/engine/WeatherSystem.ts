@@ -12,6 +12,26 @@ export class WeatherSystem {
   private profile = { ...PROFILES.flurries };
   private autoIndex = 1;
   private remaining = 65;
+  private sceneControls?: { density: number; wind: number };
+  private wasLive = false;
+  private transition = 0;
+
+  public controls(dt: number, density: number, wind: number, live: boolean) {
+    if (live !== this.wasLive) this.transition = 9;
+    this.wasLive = live;
+    const controls = this.sceneControls ??= { density, wind };
+    if (!live && this.transition <= 0) {
+      controls.density = density;
+      controls.wind = wind;
+    } else {
+      this.transition = Math.max(0, this.transition - dt);
+      const blend = 1 - Math.exp(-dt / 2.2);
+      controls.density += (density - controls.density) * blend;
+      controls.wind += (wind - controls.wind) * blend;
+      if (density === 0 && controls.density < .15) controls.density = 0;
+    }
+    return controls;
+  }
 
   public update(dt: number, mode: WeatherMode) {
     if (mode === 'auto') {

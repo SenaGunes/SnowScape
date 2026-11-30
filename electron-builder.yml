@@ -10,6 +10,7 @@ files:
   - dist-electron/**/*
   - build/icon.ico
   - build/icon.png
+  - build/weather-places.tsv.gz
   - LICENSE.txt
   - THIRD_PARTY_NOTICES.md
   - package.json

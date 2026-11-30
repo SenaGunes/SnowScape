@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { WeatherPlace, WeatherState } from '../shared/liveWeather';
 import type {
   DisplayMetrics,
   SnowScapeState,
@@ -20,6 +21,13 @@ export interface SnowScapeBridge {
   togglePause: () => Promise<SystemRuntimeState>;
   toggleHide: () => Promise<SystemRuntimeState>;
   quitApp: () => Promise<void>;
+  getWeather: () => Promise<WeatherState>;
+  searchWeatherPlaces: (city: string, district: string) => Promise<WeatherPlace[]>;
+  selectWeatherPlace: (place: WeatherPlace | null) => Promise<boolean>;
+  locateWeather: () => Promise<'selected' | 'denied' | 'unavailable'>;
+  setWeatherOnline: (online: boolean) => void;
+  openWeatherCredit: (provider: 'weather' | 'places') => Promise<void>;
+  onWeatherChanged: (callback: (state: WeatherState) => void) => () => void;
   onOverlayCursor: (callback: (x: number, y: number) => void) => () => void;
   onDisplayMetricsChanged: (callback: (metrics: DisplayMetrics) => void) => () => void;
   onRuntimeStateChanged: (callback: (state: SystemRuntimeState) => void) => () => void;
@@ -41,6 +49,17 @@ const bridge: SnowScapeBridge = {
   togglePause: () => ipcRenderer.invoke('snowscape:toggle-pause'),
   toggleHide: () => ipcRenderer.invoke('snowscape:toggle-hide'),
   quitApp: () => ipcRenderer.invoke('snowscape:quit'),
+  getWeather: () => ipcRenderer.invoke('snowscape:weather-get'),
+  searchWeatherPlaces: (city, district) => ipcRenderer.invoke('snowscape:weather-search', city, district),
+  selectWeatherPlace: (place) => ipcRenderer.invoke('snowscape:weather-select', place),
+  locateWeather: () => ipcRenderer.invoke('snowscape:weather-locate'),
+  setWeatherOnline: (online) => ipcRenderer.send('snowscape:weather-online', online),
+  openWeatherCredit: (provider) => ipcRenderer.invoke('snowscape:weather-credit', provider),
+  onWeatherChanged: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: WeatherState) => callback(state);
+    ipcRenderer.on('snowscape:weather-changed', listener);
+    return () => ipcRenderer.removeListener('snowscape:weather-changed', listener);
+  },
   onOverlayCursor: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, x: number, y: number) => callback(x, y);
     ipcRenderer.on('snowscape:overlay-cursor', listener);

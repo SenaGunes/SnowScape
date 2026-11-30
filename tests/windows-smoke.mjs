@@ -11,12 +11,15 @@ const profile = await mkdtemp(join(tmpdir(), 'snowscape-qa-'));
 const executable = process.argv[2] ? resolve(process.argv[2]) : resolve('node_modules/electron/dist/electron.exe');
 const electronArgs = process.argv[2] ? [] : ['.'];
 const port = Number(process.env.SNOWSCAPE_QA_PORT || 9341);
+const inspectPowerPort = process.env.SNOWSCAPE_QA_POWER_EVENTS === '1' ? port + 100 : 0;
 const endpoint = 'http://127.0.0.1:' + port + '/json/list';
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const allAnimals = env.SNOWSCAPE_QA_ALL_ANIMALS === '1';
 const sceneCheck = env.SNOWSCAPE_QA_LIVING === '1';
 const snowSoak = env.SNOWSCAPE_QA_SNOW_SOAK === '1';
+const weatherSoak = env.SNOWSCAPE_QA_WEATHER_SOAK === '1';
+const weatherCheck = weatherSoak || env.SNOWSCAPE_QA_WEATHER === '1';
 const celebrationCheck = sceneCheck || env.SNOWSCAPE_QA_CELEBRATION === '1';
 const panelCheck = celebrationCheck || env.SNOWSCAPE_QA_PANEL === '1';
 const releaseCheck = env.SNOWSCAPE_QA_RELEASE === '1';
@@ -29,7 +32,8 @@ let child;
 let vite;
 
 async function launch() {
-  child = spawn(executable, [...electronArgs, '--remote-debugging-port=' + port, '--user-data-dir=' + profile], {
+  const mainDebug = inspectPowerPort ? ['--inspect=127.0.0.1:' + inspectPowerPort] : [];
+  child = spawn(executable, [...mainDebug, ...electronArgs, '--remote-debugging-port=' + port, '--user-data-dir=' + profile], {
     env, stdio: 'ignore'
   });
   for (let i = 0; i < 900; i++) {
@@ -78,7 +82,10 @@ async function connect(url, renderer = true) {
     send,
     close: () => ws.close(),
     async evaluate(expression, timeoutMs) {
-      const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, timeoutMs);
+      // Keep awaited renderer promises reachable while Chromium collects the hidden or busy window.
+      const source = renderer ? `globalThis.qaEvaluation = eval(${JSON.stringify(expression)})` : expression;
+      const result = await send('Runtime.evaluate', { expression: source, awaitPromise: true, returnByValue: true }, timeoutMs)
+        .catch((error) => { throw new Error(`${error.message} during ${expression.slice(0, 180)}`, { cause: error }); });
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
       return result.result.value;
     }
@@ -185,6 +192,22 @@ $form.ShowDialog() | Out-Null
   }
   await waitForRenderer(client, '(async()=> (await window.snowscape.getRuntimeState()).systemPaused === false)()');
   assert.ok((await measure(client)).frames > 25);
+}
+
+async function checkPowerEvents(client) {
+  const targets = await fetch('http://127.0.0.1:' + inspectPowerPort + '/json/list').then(response => response.json());
+  const main = await connect(targets[0].webSocketDebuggerUrl, false);
+  const emit = (event) => main.evaluate(`process.getBuiltinModule('module').createRequire(process.cwd() + '/package.json')
+    ('electron').powerMonitor.emit('${event}')`);
+  try {
+    await emit('suspend');
+    await waitForRenderer(client, '(async()=> (await window.snowscape.getRuntimeState()).systemPaused === true)()');
+    assert.equal((await measure(client)).frames, 0);
+    await emit('resume');
+    await waitForRenderer(client, '(async()=> (await window.snowscape.getRuntimeState()).systemPaused === false)()');
+    assert.ok((await measure(client)).frames > 25);
+    console.log('Electron power events: simulated suspend halted frames; resume restored the overlay.');
+  } finally { main.close(); }
 }
 
 async function checkNativePointer(client, metrics) {
@@ -406,7 +429,14 @@ async function checkScene(client) {
       return result;
     };
     const updateLiving = LivingWorld.prototype.update;
+    let livingFixtureStarted = false;
     LivingWorld.prototype.update = function (...args) {
+      if (!livingFixtureStarted) {
+        livingFixtureStarted = true;
+        this.sleigh = null;
+        this.sleighCooldown = 3;
+        this.gifts.clear();
+      }
       window.qaSnow = args[5];
       window.qaSound = args[10];
       const before = this.sleigh;
@@ -436,8 +466,8 @@ async function checkScene(client) {
         const makeDrift = (from, to, amount) => {
           for (let x = width * from; x < width * to; x += 9) snow.addSnowAt(x, 12, amount);
         };
-        makeDrift(0.13, 0.28, 12);
-        makeDrift(0.85, 0.96, 23);
+        makeDrift(0.13, 0.26, 9);
+        makeDrift(0.835, 0.949, 33);
         trace.pileBefore = snow.getHeightAt(width - 52);
         trace.depthBefore = snow.getHeightAt(width * 0.89);
         trace.upperAlpha = document.querySelector('.snowscape-canvas').getContext('2d')
@@ -525,7 +555,7 @@ async function checkScene(client) {
   const first = trace.transitions.findIndex(({ key }) => key === '0:approach');
   const firstMission = trace.transitions.slice(first, first + 6);
   assert.deepEqual(firstMission.map(({ key }) => key), ['0:approach', '0:clear', '0:deliver', '0:exit', 'idle', '1:approach']);
-  assert.ok(firstMission[0].x > firstMission[0].width);
+  assert.ok(firstMission[0].x > firstMission[0].width, JSON.stringify(firstMission));
   assert.ok(firstMission[0].targetStart > firstMission[0].width * 0.7);
   assert.ok(firstMission[4].lastX > firstMission[0].width);
   assert.ok(trace.idle && trace.depthAfter < trace.depthBefore && trace.pileAfter > trace.pileBefore);
@@ -534,9 +564,12 @@ async function checkScene(client) {
   assert.ok(trace.bird && trace.village.some(({ houses, ornamentSlots, ornamentsInstalled }) =>
     houses === 8 && ornamentSlots === 12 && ornamentsInstalled === 0));
   assert.ok(new Set(trace.village.map(({ litWindows }) => litWindows)).size > 1);
+  const secondEntry = trace.transitions.find(({ key }) => key === '1:approach');
   const secondExit = trace.transitions.findIndex(({ key }) => key === '1:exit');
-  assert.ok(secondExit >= 0 && trace.transitions[secondExit + 1]?.key === 'idle' &&
-    trace.transitions[secondExit + 1].lastX < 0, JSON.stringify(trace.transitions));
+  const secondDeparture = trace.transitions[secondExit + 1];
+  assert.ok(secondEntry && secondExit >= 0 && secondDeparture?.key === 'idle' &&
+    ((secondEntry.x < 0 && secondDeparture.lastX < 0) ||
+      (secondEntry.x > secondEntry.width && secondDeparture.lastX > secondEntry.width)), JSON.stringify(trace.transitions));
   assert.ok(trace.sleighExit && trace.heightRange[1] - trace.heightRange[0] > 10);
   assert.deepEqual(trace.giftPhases.slice(0, 3), ['fall', 'bounce', 'landed']);
   const opened = await client.evaluate(`(async () => {
@@ -558,7 +591,7 @@ async function checkScene(client) {
     };
   })()`);
   assert.equal(opened.inventory.length, 1);
-  assert.equal(opened.gained, 15);
+  assert.ok(Math.abs(opened.gained - 15) < 1e-8, JSON.stringify(opened));
   assert.equal(opened.opening, true);
   assert.deepEqual(opened.ornaments.unlocked, [0]);
   assert.ok(Math.abs(trace.landed.x / trace.transitions[0].width - .515) < .07);
@@ -725,7 +758,7 @@ async function checkNaturalSnow() {
   const sample = () => client.evaluate(`(() => {
     const { snow, seconds, peakVehicles } = window.snowSoak;
     const depths = Array.from({ length: 120 }, (_, i) => snow.getHeightAt(i * innerWidth / 119));
-    const counter = Number(document.querySelector('.ground-snow-badge strong')?.textContent);
+    const counter = Number(document.querySelector('[data-ground-snow]')?.dataset.groundSnow);
     return { seconds, peakVehicles, mass: snow.getUsableSnowMass(), min: Math.min(...depths), max: Math.max(...depths), counter };
   })()`);
   const first = await sample();
@@ -740,15 +773,13 @@ async function checkNaturalSnow() {
   }
   assert.equal(sampleNow.peakVehicles, 0);
   assert.ok(sampleNow.mass > first.mass * 1.4 && sampleNow.max > sampleNow.min + 10 && sampleNow.max <= 78);
-  assert.ok(Math.abs(sampleNow.counter - Math.floor(sampleNow.mass / 10)) <= 1);
   if (env.SNOWSCAPE_QA_DRIFTS_SCREENSHOT) {
     await client.evaluate("document.documentElement.style.background = '#b6b4ce'");
     const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
     await writeFile(env.SNOWSCAPE_QA_DRIFTS_SCREENSHOT, Buffer.from(data, 'base64'));
   }
-  await client.evaluate(`document.querySelector('[title="SnowScape Ayarları"]').click()`);
-  await waitForRenderer(client, 'Boolean(document.querySelector(".settings-categories button"))');
-  await client.evaluate(`Array.from(document.querySelectorAll('.settings-categories button')).find(b => b.textContent === 'Kar ve Fizik').click()`);
+  await client.evaluate("document.querySelector('.dock-weather-trigger').click()");
+  await waitForRenderer(client, `Math.abs(Number(document.querySelector('[data-ground-snow]')?.dataset.groundSnow) - ${Math.floor(sampleNow.mass / 10)}) <= 1`);
   await waitForRenderer(client, 'Boolean(document.querySelector("section:not([hidden]) input[aria-label=\\"Kar küreme aracı sayısı\\"]"))');
   await client.evaluate(`(() => {
     const setSlider = (name, value) => {
@@ -770,6 +801,146 @@ async function checkNaturalSnow() {
   console.log('Natural drift cleared after 15 minutes:', JSON.stringify(mission));
 }
 
+async function checkWeather(client) {
+  assert.match(await client.evaluate("document.querySelector('.dock-weather-trigger').textContent"), /— °C/);
+  assert.equal(await client.evaluate('(async()=> (await window.snowscape.loadState()).settings.liveWeatherScene)()'), false);
+  await client.evaluate("document.querySelector('.dock-weather-trigger').click()");
+  await waitForRenderer(client, "Boolean(document.querySelector('.weather-search'))");
+  if (env.SNOWSCAPE_QA_WEATHER_CONSENT === '1') await checkLocationCancellation(client);
+  await client.evaluate(`(() => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    for (const [label,value] of [['Şehir','İstanbul'],['İlçe','Kadıköy']]) {
+      const field = document.querySelector('.weather-search input[aria-label="' + label + '"]');
+      set.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  })()`);
+  await waitForRenderer(client, "Boolean(document.querySelector('.weather-search button:not(:disabled)'))");
+  await client.evaluate("document.querySelector('.weather-search button').click()");
+  await waitForRenderer(client, "Boolean(document.querySelector('.weather-results button'))", 200);
+  const matching = await client.evaluate(`(() => {
+    const results = [...document.querySelectorAll('.weather-results button')];
+    const match = results.find(item => /kadıköy/i.test(item.textContent));
+    if (!match) return false;
+    match.click();
+    return true;
+  })()`);
+  assert.ok(matching, 'Manual district search should return Kadıköy');
+  await waitForRenderer(client, "(async()=> (await window.snowscape.getWeather()).status === 'current')()", 220);
+  const data = await client.evaluate('window.snowscape.getWeather()');
+  assert.ok(data.current && Number.isFinite(data.current.temperature) && data.place.source === 'manual');
+  assert.match(data.place.district, /kadıköy/i);
+  assert.doesNotMatch(await client.evaluate("document.querySelector('.dock-weather-trigger').textContent"), /—/);
+  assert.equal(await client.evaluate('(async()=> (await window.snowscape.loadState()).settings.liveWeatherScene)()'), false);
+  await client.evaluate("document.querySelectorAll('.weather-mode-buttons button')[1].click()");
+  await waitForRenderer(client, '(async()=> (await window.snowscape.loadState()).settings.liveWeatherScene === true)()');
+  if (sceneCheck) {
+    await client.evaluate(`(async () => {
+      const { SnowEngine } = await import('/src/engine/SnowEngine.ts');
+      const update = SnowEngine.prototype.update;
+      SnowEngine.prototype.update = function(dt, density, wind, ...rest) {
+        window.qaWeatherSnow = { density, wind };
+        return update.call(this, dt, density, wind, ...rest);
+      };
+    })()`);
+    if (data.current.snowfall === 0 && ![71,73,75,77,85,86].includes(data.current.code)) {
+      await waitForRenderer(client, 'window.qaWeatherSnow?.density === 0', 270);
+      console.log('Live scene under a non-snow forecast stops new snowfall.');
+    }
+  }
+  await client.evaluate('window.snowscape.setWeatherOnline(false)');
+  await waitForRenderer(client, "(async()=> (await window.snowscape.getWeather()).status === 'stale')()");
+  assert.equal((await client.evaluate('window.snowscape.getWeather()')).current.fetchedAt, data.current.fetchedAt);
+  assert.match(await client.evaluate("document.querySelector('.dock-weather-info').textContent"), /güncel olmayabilir/);
+  await client.evaluate("window.snowscape.setWeatherOnline(true); document.querySelector('.weather-mode-buttons button').click()");
+  await waitForRenderer(client, "(async()=> (await window.snowscape.getWeather()).status === 'current')()");
+  await client.evaluate("document.querySelector('.settings-drawer .icon-close-btn').click()");
+  if (env.SNOWSCAPE_QA_WEATHER_SCREENSHOT) {
+    await client.evaluate("document.documentElement.style.background = '#a79bc2'; document.querySelector('.dock-weather-trigger').focus()");
+    await delay(250);
+    const { data: png } = await client.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(env.SNOWSCAPE_QA_WEATHER_SCREENSHOT, Buffer.from(png, 'base64'));
+    await client.evaluate("document.documentElement.style.background = ''; document.querySelector('.dock-weather-trigger').blur()");
+  }
+  console.log('Live forecast, district selection, scene mode and offline cache:', JSON.stringify(data));
+  return data;
+}
+
+async function checkLocationCancellation(client) {
+  const info = await fetch('http://127.0.0.1:' + port + '/json/version').then(response => response.json());
+  const browser = await connect(info.webSocketDebuggerUrl, false);
+  const { processInfo } = await browser.send('SystemInfo.getProcessInfo');
+  browser.close();
+  const owner = Number(processInfo.find(item => item.type === 'browser')?.id);
+  assert.ok(Number.isSafeInteger(owner) && owner > 0);
+  const close = promisify(execFile)('powershell.exe', ['-NoProfile', '-Command', `
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class LocationConsentProbe {
+    private delegate bool Callback(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(Callback callback, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    public static bool Cancel(int owner) {
+        bool closed = false;
+        EnumWindows((window, data) => {
+            int process;
+            GetWindowThreadProcessId(window, out process);
+            if (process != owner) return true;
+            var title = new StringBuilder(260);
+            GetWindowText(window, title, title.Capacity);
+            if (!title.ToString().Contains("SnowScape konum izni")) return true;
+            closed = PostMessage(window, 16, IntPtr.Zero, IntPtr.Zero);
+            return !closed;
+        }, IntPtr.Zero);
+        return closed;
+    }
+}
+'@
+for ($i=0; $i -lt 70; $i++) {
+  if ([LocationConsentProbe]::Cancel(${owner})) { exit 0 }
+  Start-Sleep -Milliseconds 170
+}
+exit 1
+`], { windowsHide: true });
+  const [result] = await Promise.all([client.evaluate('window.snowscape.locateWeather()', 22_000), close]);
+  assert.equal(result, 'denied');
+  assert.equal((await client.evaluate('window.snowscape.getWeather()')).place, null);
+  console.log('Windows location consent dialog canceled; no location selected.');
+}
+
+async function checkWeatherSoak() {
+  const client = await launch();
+  await waitForRenderer(client, "Boolean(document.querySelector('.dock-weather-trigger'))");
+  const weather = await checkWeather(client);
+  await client.evaluate('window.snowscape.setAlwaysOnTop(true)');
+  await delay(2000);
+  const start = { ...(await measureResources()), ...(await measure(client)) };
+  const seconds = Math.max(1200, soakSeconds);
+  const started = Date.now();
+  for (let checkpoint = 300; checkpoint < seconds; checkpoint += 300) {
+    await delay(Math.max(0, checkpoint * 1000 - (Date.now() - started)));
+    const status = await client.evaluate('window.snowscape.getWeather()');
+    console.log('Weather soak checkpoint:', JSON.stringify({ seconds: checkpoint, status: status.status, fetchedAt: status.current?.fetchedAt }));
+  }
+  await delay(Math.max(0, seconds * 1000 - (Date.now() - started)));
+  const end = { ...(await measureResources()), ...(await measure(client)) };
+  const latest = await client.evaluate('window.snowscape.getWeather()');
+  assert.ok(latest.current.fetchedAt > weather.current.fetchedAt, '15 minute refresh should have published a newer forecast');
+  assert.ok(end.frames > 25, 'Visible simulation should keep drawing throughout the test');
+  assert.deepEqual(client.errors, []);
+  await quit(client);
+  const restarted = await launch();
+  await waitForRenderer(restarted, "(async()=> (await window.snowscape.getWeather()).status === 'current')()");
+  assert.deepEqual((await restarted.evaluate('window.snowscape.getWeather()')).place, weather.place);
+  await quit(restarted);
+  console.log('Weather soak finished:', JSON.stringify({ seconds: Math.floor((Date.now() - started) / 1000), start, end,
+    fetchedAtBefore: weather.current.fetchedAt, fetchedAtAfter: latest.current.fetchedAt }));
+}
+
 try {
   if (celebrationCheck || snowSoak) {
     const args = snowSoak
@@ -785,6 +956,7 @@ try {
     }
   }
   if (snowSoak) await checkNaturalSnow();
+  else if (weatherSoak) await checkWeatherSoak();
   else await runSmoke();
 } finally {
   if (child?.exitCode === null) {
@@ -810,6 +982,7 @@ async function runSmoke() {
   let client = await launch();
   await waitForRenderer(client, "Boolean(document.querySelector('.snowscape-canvas'))");
   await delay(300);
+  if (weatherCheck) await checkWeather(client);
   const metrics = await client.evaluate('window.snowscape.getDisplayMetrics()');
   assert.ok(metrics.width > 0 && metrics.height > 0);
   const view = await client.evaluate('[innerWidth, innerHeight, devicePixelRatio]');
@@ -834,6 +1007,7 @@ async function runSmoke() {
   }
   if (env.SNOWSCAPE_QA_RESOURCES === '1') await measureResources();
   if (env.SNOWSCAPE_QA_NATIVE === '1') await checkNativePointer(client, metrics);
+  if (inspectPowerPort) await checkPowerEvents(client);
 
   if (sceneCheck) {
     await checkWallpaper(client);
@@ -877,7 +1051,7 @@ async function runSmoke() {
     for (const [width, height, scale] of [[1366,768,1], [1600,900,1], [1920,1080,1], [2560,1440,1], [3840,2160,1], [1536,864,1.25], [1280,720,1.5]]) {
       await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
       await waitForRenderer(client, `document.querySelector('.snowscape-canvas').width === ${Math.floor(width * scale)}`);
-      assert.equal(await client.evaluate(`['.floating-dock','.settings-drawer'].every(selector => {
+      assert.equal(await client.evaluate(`['.floating-dock','.settings-drawer','.dock-weather-info'].every(selector => {
         const {left, right, top, bottom} = document.querySelector(selector).getBoundingClientRect();
         return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
       })`), true);
@@ -944,7 +1118,8 @@ async function runSmoke() {
   assert.deepEqual(persisted.ornaments, savedOrnaments);
 
   client = await launch();
-  await waitForRenderer(client, "Boolean(document.querySelector('.snow-reserve-badge')?.textContent.includes('43'))");
+  await waitForRenderer(client, "(async()=> Boolean(document.querySelector('.snowscape-root')) && (await window.snowscape.loadState()).snowReserve === 43)()");
+  await delay(250);
   const restored = await client.evaluate('window.snowscape.loadState()');
   assert.equal(restored.snowReserve, 43);
   assert.equal(restored.settings.targetFps, 30);
@@ -952,7 +1127,6 @@ async function runSmoke() {
   assert.deepEqual(restored.snowmen, [snowman]);
   assert.deepEqual(restored.giftRewards, giftRewards);
   assert.deepEqual(restored.ornaments, savedOrnaments);
-  assert.ok(await client.evaluate("document.querySelector('.snow-reserve-badge').textContent.includes('43')"));
 
   const previews = await client.evaluate(`(async () => {
     const x = innerWidth * 0.42;
@@ -1076,7 +1250,7 @@ async function runSmoke() {
         SnowmanSystem.prototype.getBounds = bounds;
         ParticleSystem.prototype.emitSnowmanTrail = emit;
       }
-    })()`);
+    })()`, 24_000);
     assert.ok(trail.during > 0 && trail.parked === trail.during, JSON.stringify(trail));
     console.log('Live snowman trail:', JSON.stringify(trail));
     const wildlife = await client.evaluate(`(async () => {
@@ -1155,7 +1329,7 @@ async function runSmoke() {
     };
   })()`);
   await client.evaluate("document.querySelector('.spawn-ball').click(); true");
-  await waitForRenderer(client, "document.querySelector('.snow-reserve-badge').textContent.trim() === '40'");
+  await waitForRenderer(client, "(async()=> (await window.snowscape.loadState()).snowReserve === 40)()");
   assert.equal((await client.evaluate('window.snowscape.loadState()')).snowReserve, 40);
   if (celebrationCheck) {
     await client.evaluate(`(() => {

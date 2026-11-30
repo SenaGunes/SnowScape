@@ -1,5 +1,9 @@
 # Üçüncü taraf lisansları
 
+Hava durumu verileri Open-Meteo'dan alınır ve CC BY 4.0 kapsamında gösterilir. SnowScape verileri Türkçe etiketlere ve sahne efektlerine dönüştürür. Ücretsiz uç nokta ticari olmayan kullanım içindir. [Open-Meteo lisansı](https://open-meteo.com/en/licence) · [Kullanım koşulları ve gizlilik](https://open-meteo.com/en/terms) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+Konum adları Open-Meteo Coğrafi Kodlama API’si ve GeoNames kaynaklıdır. Paketteki `weather-places.tsv.gz`, 30 Kasım 2026 tarihli GeoNames `cities500.zip`, Türkiye ilçe kayıtları (`TR.zip`), `admin1CodesASCII.txt` ve `admin2Codes.txt` verilerinden türetilmiş sadeleştirilmiş bir dizindir. Alanlar birleştirildi ve koordinatların hassasiyeti azaltıldı. [Open-Meteo coğrafi kodlama atfı](https://open-meteo.com/en/docs/geocoding-api#attribution) · [GeoNames dağıtımı ve lisansı](https://download.geonames.org/export/dump/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
 Electron ve Chromium bildirimleri dağıtımın `LICENSE.electron.txt` ve `LICENSES.chromium.html` dosyalarındadır. Aşağıdaki metinler çalışma zamanı paketlerine aittir.
 
 ## react 18.3.1

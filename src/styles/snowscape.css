@@ -94,27 +94,40 @@ body,
 .performance-row > div { display: flex; gap: 5px; flex-wrap: wrap; }
 .performance-row .chip-btn { padding-inline: 8px; }
 
-.snow-reserve-badge {
-  font-size: 12px;
-  font-weight: 600;
-  padding: 4px 9px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.dock-weather { order: -3; }
+.dock-weather-trigger {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  border: 0; color: inherit; background: rgba(220,232,242,.78); border-radius: 999px;
+  padding: 5px 8px; min-height: 30px; cursor: pointer; white-space: nowrap;
+  font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums;
 }
-
-.ground-snow-badge {
-  order: -3;
-  padding: 4px 2px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.dock-weather-trigger:focus-visible { outline: 2px solid #55768a; outline-offset: 2px; }
+.weather-stale-dot { width: 5px; height: 5px; border-radius: 50%; background: #9E7855; }
+.dock-weather-info {
+  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 32;
+  width: min(254px, calc(100vw - 30px)); padding: 11px 13px;
+  color: #46576b; background: rgba(246,247,252,.94); border: 1px solid #c5d0dc;
+  font-size: 11.5px; visibility: hidden; opacity: 0; pointer-events: none;
+  transition: opacity .16s ease;
 }
-
-@media (max-width: 395px) {
-  .ground-snow-badge { display: none; }
+.dock-weather:hover .dock-weather-info, .dock-weather:focus-within .dock-weather-info { visibility: visible; opacity: 1; }
+.dock-weather-info dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 7px 0; }
+.dock-weather-info dd { margin: 0; text-align: right; }
+.dock-weather-info small, .weather-status { color: #5c6b7c; }
+.weather-status { margin: 6px 0; font-size: 11px; }
+.weather-controls { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid rgba(131,155,174,.35); }
+.weather-snow-count,.weather-mode-buttons,.weather-search,.weather-selected {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
 }
+.weather-snow-count { gap: 12px; margin-bottom: 9px; font-size: 11.5px; }
+.weather-selected { margin: 7px 0 0; font-size: 11px; }
+.weather-locate { margin: 7px 0; }
+.weather-search { flex-wrap: nowrap; }
+.weather-search .text-input { min-width: 0; flex: 1; margin: 0; }
+.weather-results { padding: 0; list-style: none; max-height: 120px; overflow-y: auto; margin: 5px 0; }
+.weather-results button { width: 100%; text-align: left; }
+.weather-credits { color: #5c6b7c; margin-top: 7px; font-size: 10.5px; }
+.weather-credits button { padding: 0; border: 0; background: transparent; color: #426579; text-decoration: underline; cursor: pointer; }
 
 .customizer-popover {
   position: fixed;
@@ -152,7 +165,7 @@ body,
 .winter-panel { width: min(342px, calc(100vw - 36px)); }
 .winter-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .winter-tabs button { padding: 4px 7px; font-size: 11px; }
-.winter-tabs [aria-pressed=true], .winter-reward[aria-pressed=true] { background: #dce8ed; border-color: #879eac; }
+.winter-tabs [aria-pressed=true], .winter-reward[aria-pressed=true], .weather-mode-buttons [aria-pressed=true] { background: #dce8ed; border-color: #879eac; }
 .winter-progress { display: flex; align-items: center; gap: 9px; margin: 0 0 9px; font-size: 11px; }
 .winter-progress progress { appearance: none; flex: 1; height: 7px; min-width: 0; }
 .winter-progress progress::-webkit-progress-bar { border-radius: 999px; background: #DFE6EE; }
@@ -173,7 +186,6 @@ body,
 .winter-target select { max-width: 60%; }
 .ball-menu { position: fixed; z-index: 46; display: flex; gap: 5px; padding: 5px; background: #f7f5fa; }
 .spawn-ball { order: -2; }
-.snow-reserve-badge { order: -3; }
 @media (max-width: 450px) {
   .floating-dock { right: 8px; gap: 4px; padding-inline: 5px; }
   .floating-dock .dock-btn { padding-inline: 8px; }
@@ -432,7 +444,7 @@ body,
   height: 57px;
 }
 
-.dock-btn, .snow-reserve-badge {
+.dock-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;

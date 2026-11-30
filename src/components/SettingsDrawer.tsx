@@ -3,9 +3,15 @@ import { PERFORMANCE_PROFILES, resolvePerformanceProfile } from '../../shared/pe
 import React from 'react';
 import type { SnowScapeSettings, SystemRuntimeState, ThemeId } from '../../shared/types';
 import { THEMES, type ThemePalette } from '../themes/themes';
+import type { WeatherState } from '../../shared/liveWeather';
+import { WeatherControls } from './LiveWeather';
 
 interface SettingsDrawerProps {
   settings: SnowScapeSettings;
+  weather: WeatherState;
+  reserve: number;
+  ground: number;
+  initialCategory?: typeof CATEGORIES[number];
   runtime: SystemRuntimeState;
   theme: ThemePalette;
   onChange: (patch: Partial<SnowScapeSettings>) => void;
@@ -23,6 +29,10 @@ const THEME_LIST: ThemePalette[] = Object.values(THEMES);
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   settings,
+  weather,
+  reserve,
+  ground,
+  initialCategory,
   runtime,
   theme,
   onChange,
@@ -33,7 +43,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onQuit,
   onClose
 }) => {
-  const [category, setCategory] = React.useState<(typeof CATEGORIES)[number]>(CATEGORIES[0]);
+  const [category, setCategory] = React.useState<(typeof CATEGORIES)[number]>(initialCategory ?? CATEGORIES[0]);
   return (
     <div
       className="interactive-ui glass-panel settings-drawer"
@@ -160,6 +170,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
       </section>
       <section hidden={category !== 'Kar ve Fizik'} aria-label="Kar ve Fizik">
+        {category === 'Kar ve Fizik' && <WeatherControls state={weather} liveScene={settings.liveWeatherScene === true}
+          reserve={reserve} ground={ground} onMode={(liveWeatherScene) => onChange({ liveWeatherScene })} />}
         <label className="toggle-row">
           <span>Yağış modu</span>
           <select className="text-input" style={{ width: 'auto' }} value={settings.weatherMode}

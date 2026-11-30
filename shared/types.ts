@@ -44,6 +44,7 @@ export interface SnowmanData {
 export interface SnowScapeSettings {
   theme: ThemeId;
   weatherMode: WeatherMode;
+  liveWeatherScene?: boolean;
   snowDensity: number; // 0 .. 100
   windStrength: number; // -50 .. 50
   plowCount: number; // 0 .. 3
@@ -91,6 +92,7 @@ export interface SystemRuntimeState {
 export const DEFAULT_SETTINGS: SnowScapeSettings = {
   theme: 'pastel-morning',
   weatherMode: 'auto',
+  liveWeatherScene: false,
   snowDensity: 55,
   windStrength: 10,
   plowCount: 2,

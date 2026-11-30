@@ -33,6 +33,7 @@ function sanitizeSettings(raw: Partial<SnowScapeSettings> | undefined): SnowScap
   return {
     theme: validThemes.has(String(s.theme)) ? (s.theme as SnowScapeSettings['theme']) : DEFAULT_SETTINGS.theme,
     weatherMode: s.weatherMode && WEATHER_MODES.includes(s.weatherMode) ? s.weatherMode : DEFAULT_SETTINGS.weatherMode,
+    liveWeatherScene: s.liveWeatherScene === true,
     snowDensity: typeof s.snowDensity === 'number' ? clamp(s.snowDensity, 0, 100) : DEFAULT_SETTINGS.snowDensity,
     windStrength: typeof s.windStrength === 'number' ? clamp(s.windStrength, -50, 50) : DEFAULT_SETTINGS.windStrength,
     plowCount: typeof s.plowCount === 'number' ? clamp(Math.round(s.plowCount), 0, 3) : DEFAULT_SETTINGS.plowCount,

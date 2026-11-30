@@ -12,6 +12,30 @@ import { rollWinterReward, sanitizeWinterCollection, sanitizeSnowmanRewards, WIN
 import { planSleighFlight } from '../shared/sleighRoutes.ts';
 import { PERFORMANCE_PROFILES, resolvePerformanceProfile } from '../shared/performance.ts';
 import { ballSnowMass, SNOW_PER_RESERVE, splitSnowCredit } from '../shared/snowMass.ts';
+import { liveSnowControls, weatherPresentation, sanitizeCurrentWeather, sanitizeWeatherPlace } from '../shared/liveWeather.ts';
+
+test('Live snow responds to snowy WMO codes and measured snowfall, not rain, and uses signed wind', async () => {
+  const { WeatherSystem } = await import('../src/engine/WeatherSystem.ts');
+  const wet = { temperature: 7, apparent: 4, code: 61, isDay: true,
+    precipitation: 1.2, snowfall: 0, windSpeed: 30, windDirection: 90, fetchedAt: Date.now() };
+  assert.equal(sanitizeCurrentWeather(wet), wet);
+  assert.equal(sanitizeCurrentWeather({ ...wet, snowfall: null }), null);
+  assert.equal(sanitizeWeatherPlace({ latitude: 999, longitude: 0, city: 'x' }), null);
+  assert.deepEqual(liveSnowControls(wet), { density: 0, wind: -37.5, mode: 'windy' });
+  assert.ok(liveSnowControls({ ...wet, code: 71 }).density > 0);
+  const winter = liveSnowControls({ ...wet, code: 75, snowfall: .8, windDirection: 270 });
+  assert.equal(winter.mode, 'heavy');
+  assert.equal(winter.wind, 37.5);
+  assert.ok(winter.density >= 60);
+  assert.equal(weatherPresentation({ ...wet, code: 0, isDay: false }).icon, 'night');
+  assert.equal(weatherPresentation({ ...wet, code: 45 }).icon, 'fog');
+  const weather = new WeatherSystem();
+  assert.equal(weather.controls(.05, 70, 12, false).density, 70);
+  assert.ok(weather.controls(.05, 0, -20, true).density > 0);
+  for (let i = 0; i < 400; i++) weather.controls(.05, 0, -20, true);
+  assert.equal(weather.controls(.05, 0, -20, true).density, 0);
+  assert.ok(weather.controls(.05, 70, 12, false).density < 70);
+});
 
 test('Usable ground excludes packed base and queued overflow, while reserve and balls use the same conversion', () => {
   const snow = new SnowEngine(650, 480);

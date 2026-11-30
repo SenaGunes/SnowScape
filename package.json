@@ -1,6 +1,6 @@
 {
   "name": "snowscape",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "description": "SnowScape — Windows 10 ve 11 için interaktif, pastel ve huzurlu masaüstü kış dünyası",
   "main": "dist-electron/electron/main.js",
   "author": "SnowScape Team",
@@ -12,6 +12,7 @@
     "build": "npm run build:renderer && npm run build:electron",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "node --experimental-strip-types tests/run-tests.mjs",
+    "test:weather": "npm run build:electron && node --test tests/weather-service.mjs",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder --win nsis portable"
   },
