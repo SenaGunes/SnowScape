@@ -298,6 +298,10 @@ export class LivingWorld {
     return this.gifts.hit(x, y);
   }
 
+  public placePracticeGift(x: number, y: number): GiftBox | undefined {
+    return this.gifts.placePracticeGift(x, y);
+  }
+
   public openGift(id: string, unlocked: readonly GiftReward[], particles: ParticleSystem) {
     return this.gifts.open(id, unlocked, particles);
   }

@@ -56,8 +56,8 @@ export const WeatherIndicator = memo(function WeatherIndicator({ state, onOpen }
   </div>;
 });
 
-export function WeatherControls({ state, liveScene, reserve, ground, onMode }: {
-  state: WeatherState; liveScene: boolean; reserve: number; ground: number; onMode: (live: boolean) => void;
+export function WeatherControls({ state, liveScene, reserve, ground, practicing, onMode }: {
+  state: WeatherState; liveScene: boolean; reserve: number; ground: number; practicing: boolean; onMode: (live: boolean) => void;
 }) {
   const [city, setCity] = useState('');
   const [district, setDistrict] = useState('');
@@ -69,6 +69,7 @@ export function WeatherControls({ state, liveScene, reserve, ground, onMode }: {
   async function search(event: FormEvent) {
     event.preventDefault();
     if (!api || busy || city.trim().length < 2 || (district.trim() && district.trim().length < 2)) return;
+    if (practicing) { setNotice('Şehir ve ilçe aramasını rehberden sonra kullanabilirsin.'); return; }
     setBusy(true);
     setNotice('');
     try {
@@ -81,6 +82,7 @@ export function WeatherControls({ state, liveScene, reserve, ground, onMode }: {
 
   async function locate() {
     if (!api || busy) return;
+    if (practicing) { setNotice('Windows konumu için izni rehberden sonra verebilirsin.'); return; }
     setBusy(true);
     setNotice('');
     try {
@@ -94,6 +96,7 @@ export function WeatherControls({ state, liveScene, reserve, ground, onMode }: {
 
   async function select(place: WeatherPlace | null) {
     if (!api || busy) return;
+    if (practicing) { setNotice('Konum tercihlerini rehberden sonra değiştirebilirsin.'); return; }
     try {
       if (!await api.selectWeatherPlace(place)) { setNotice('Konumu değiştirmek için bir an bekleyin.'); return; }
       setResults([]);

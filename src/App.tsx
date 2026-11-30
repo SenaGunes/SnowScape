@@ -33,6 +33,9 @@ import { SettingsDrawer } from './components/SettingsDrawer';
 import { OrnamentCollection } from './components/OrnamentCollection';
 import { WinterCollection } from './components/WinterCollection';
 import { drawOrnament } from './engine/ornamentArt';
+import { GUIDE_STEPS, advanceGuide, type GuideStatus, type GuideStep } from '../shared/onboarding';
+import { Onboarding, type GuideBounds } from './components/Onboarding';
+import type { GiftBox } from './engine/GiftSystem';
 
 interface DragSnowmanState {
   id: string;
@@ -47,6 +50,18 @@ interface DragSnowmanState {
 const togglePause = () => void window.snowscape?.togglePause();
 const toggleHide = () => void window.snowscape?.toggleHide();
 const quitApp = () => void window.snowscape?.quitApp();
+const practiceState = Symbol('practice state');
+type LocalState = SnowScapeState & { [practiceState]?: true };
+type GuideSession = {
+  state: SnowScapeState; scene: SceneRenderer; snow: SnowEngine; particles: ParticleSystem;
+  plows: PlowSystem; physics: PhysicsWorld; snowmen: SnowmanSystem; living: LivingWorld;
+  viewport: { width: number; height: number }; time: number; frame: HTMLCanvasElement | null;
+};
+
+const continuesPractice: Partial<Record<GuideStep, GuideStep>> = {
+  create: 'grow', grow: 'delete', stack: 'outfit', outfit: 'color', color: 'accessory',
+  'plow-on': 'plow-off', tree: 'roof', roof: 'gift', gift: 'ornament', collection: 'weather', pause: 'resume'
+};
 
 export const App: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -56,7 +71,17 @@ export const App: React.FC = () => {
   const [liveWeather, setLiveWeather] = useState<WeatherState>(EMPTY_WEATHER);
   const [weatherEntry, setWeatherEntry] = useState(false);
   const [runtime, setRuntime] = useState<SystemRuntimeState>({ paused: false, hidden: false });
-  const stopped = runtime.paused || runtime.hidden || runtime.systemPaused === true;
+  const runtimeRef = useRef(runtime);
+  runtimeRef.current = runtime;
+  const [guide, setGuide] = useState<GuideStep | 'welcome' | null>(null);
+  const [practicePaused, setPracticePaused] = useState(false);
+  const practicing = guide !== null && guide !== 'welcome';
+  const viewRuntime = practicing ? { ...runtime, paused: practicePaused } : runtime;
+  const stopped = viewRuntime.paused || runtime.hidden || runtime.systemPaused === true;
+  const guideStep = useRef<GuideStep | null>(null);
+  const guideSession = useRef<GuideSession | null>(null);
+  const guideGift = useRef<GiftBox | undefined>(undefined);
+  const guideGrew = useRef(false);
   const [selectedSnowmanId, setSelectedSnowmanId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
@@ -98,6 +123,7 @@ export const App: React.FC = () => {
   const ignoreMouseRef = useRef<boolean>(true);
   const toastTimerRef = useRef<number | null>(null);
   const [weatherSystem] = useState(() => new WeatherSystem());
+  const practiceWeather = useRef<WeatherSystem | null>(null);
   const sceneTime = useRef(0);
   const snowPointer = useRef<{ x: number; y: number } | null>(null);
   const sweepRef = useRef<number | null>(null);
@@ -109,8 +135,162 @@ export const App: React.FC = () => {
   }, []);
 
   const scheduleSave = useCallback((nextState: SnowScapeState) => {
-    void window.snowscape?.saveState(nextState);
+    if (!(nextState as LocalState)[practiceState] && !guideSession.current) void window.snowscape?.saveState(nextState);
   }, []);
+
+  const clearGuideInteraction = useCallback(() => {
+    treeGesture.current = null;
+    dragSnowmanRef.current = null;
+    ornamentDrag.current = null;
+    stackPreviewRef.current = null;
+    sweepRef.current = null;
+    snowPointer.current = null;
+    guideGrew.current = false;
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    setToast(null);
+    setBallMenu(null);
+    setSelectedOrnament(null);
+    setSettingsOpen(false);
+    setCollectionOpen(false);
+    setRewardsOpen(false);
+    setWeatherEntry(false);
+    setSelectedSnowmanId(null);
+  }, []);
+
+  const finishGuide = useCallback((status: GuideStatus) => {
+    const session = guideSession.current;
+    guideStep.current = null;
+    guideGift.current = undefined;
+    guideSession.current = null;
+    practiceWeather.current = null;
+    setPracticePaused(false);
+    setGuide(null);
+    void window.snowscape?.saveGuideStatus(status);
+    if (!session) return;
+    clearGuideInteraction();
+    const { width, height } = viewportRef.current;
+    if (session.viewport.width !== width || session.viewport.height !== height) {
+      session.snow.resize(width, height);
+      session.physics.resize(width, height);
+    }
+    sceneRef.current = session.scene;
+    snowRef.current = session.snow;
+    particlesRef.current = session.particles;
+    plowsRef.current = session.plows;
+    physicsRef.current = session.physics;
+    snowmenSysRef.current = session.snowmen;
+    livingRef.current = session.living;
+    sceneTime.current = session.time;
+    stateRef.current = session.state;
+    setState(session.state);
+    const canvas = canvasRef.current;
+    const runtime = runtimeRef.current;
+    if (canvas && session.frame && (runtime.paused || runtime.systemPaused)) {
+      const context = canvas.getContext('2d');
+      context?.resetTransform();
+      context?.clearRect(0, 0, canvas.width, canvas.height);
+      context?.drawImage(session.frame, 0, 0, canvas.width, canvas.height);
+    }
+  }, [clearGuideInteraction]);
+
+  const showGuideStep = useCallback((step: GuideStep, keep = false) => {
+    const viewport = viewportRef.current;
+    const { width, height } = viewport;
+    const scene = sceneRef.current, snow = snowRef.current, particles = particlesRef.current;
+    const plows = plowsRef.current, physics = physicsRef.current, snowmen = snowmenSysRef.current, living = livingRef.current;
+    if (!scene || !snow || !particles || !plows || !physics || !snowmen || !living) return;
+    if (!guideSession.current) {
+      physics.endDrag(false);
+      const canvas = canvasRef.current;
+      const frame = canvas && document.createElement('canvas');
+      if (frame && canvas) {
+        frame.width = canvas.width;
+        frame.height = canvas.height;
+        frame.getContext('2d')?.drawImage(canvas, 0, 0);
+      }
+      guideSession.current = { state: stateRef.current, scene, snow, particles, plows, physics, snowmen, living, viewport,
+        time: sceneTime.current, frame };
+    }
+    guideStep.current = step;
+    setGuide(step);
+    setPracticePaused(step === 'resume');
+    if (!keep) {
+      clearGuideInteraction();
+      sceneTime.current = 0;
+      sceneRef.current = new SceneRenderer();
+      snowRef.current = new SnowEngine(width, height);
+      particlesRef.current = new ParticleSystem();
+      plowsRef.current = new PlowSystem();
+      physicsRef.current = new PhysicsWorld(width, height);
+      snowmenSysRef.current = new SnowmanSystem();
+      livingRef.current = new LivingWorld();
+      practiceWeather.current = new WeatherSystem();
+      guideGift.current = undefined;
+      const base = guideSession.current.state.settings;
+      const draft: LocalState = {
+        ...DEFAULT_STATE, [practiceState]: true, settings: {
+          ...base, liveWeatherScene: false, pointerSnowEnabled: false, plowCount: step === 'plow-off' ? 1 : 0,
+          livingWorldEnabled: step === 'gift' || step === 'ornament',
+          backgroundOpacity: Math.max(.45, base.backgroundOpacity)
+        }
+      };
+      const createBall = (ratio: number, radius: number) => {
+        const x = width * ratio;
+        const floor = snowRef.current!.getSurfaceY(x);
+        physicsRef.current!.spawnBall(x, floor - radius, radius);
+      };
+      if (step === 'grow' || step === 'delete') createBall(.42, 20);
+      if (step === 'stack') {
+        createBall(.40, 28);
+        createBall(.61, 17);
+      }
+      if (step === 'plow-on' || step === 'plow-off') {
+        for (let x = width * .74; x < width * .90; x += 8) snowRef.current.addSnowAt(x, 12, 25);
+      }
+      if (step === 'outfit' || step === 'color' || step === 'accessory') {
+        const example = createSnowmanFromBalls(29, 20, width * .42, width);
+        draft.snowmen = [example];
+        setSelectedSnowmanId(example.id);
+      }
+      if (step === 'ornament') draft.ornaments = { unlocked: [0], placed: [] };
+      if (step === 'collection') draft.winterCollection = { unlocked: ['lamp'], active: {} };
+      if (step === 'gift') {
+        const x = width * .515;
+        guideGift.current = livingRef.current.placePracticeGift(x, snowRef.current.getSurfaceY(x) - 10);
+      }
+      stateRef.current = draft;
+      setState(draft);
+    } else if (step === 'gift') {
+      const x = width * .515;
+      guideGift.current = living.placePracticeGift(x, snow.getSurfaceY(x) - 10);
+      setState((prev) => ({ ...prev, settings: { ...prev.settings, livingWorldEnabled: true } }));
+    }
+    if (step === 'plow-on' || step === 'plow-off' || step === 'profile') setSettingsOpen(true);
+  }, [clearGuideInteraction]);
+
+  const completeGuideAction = useCallback((action: GuideStep) => {
+    const current = guideStep.current;
+    if (!current) return;
+    const next = advanceGuide(current, action);
+    if (next === 'completed') finishGuide('completed');
+    else if (next) showGuideStep(next, continuesPractice[current] === next);
+  }, [finishGuide, showGuideStep]);
+
+  const navigateGuide = useCallback((direction: -1 | 1) => {
+    const current = guideStep.current;
+    if (!current) return;
+    const next = GUIDE_STEPS[GUIDE_STEPS.indexOf(current) + direction];
+    if (next) showGuideStep(next);
+    else if (direction === 1) finishGuide('completed');
+  }, [finishGuide, showGuideStep]);
+
+  const startGuide = useCallback(() => showGuideStep(GUIDE_STEPS[0]), [showGuideStep]);
+  const skipWelcome = useCallback(() => finishGuide('skipped'), [finishGuide]);
+  const closeGuide = useCallback(() => finishGuide('closed'), [finishGuide]);
+  const quitFromSettings = useCallback(() => {
+    if (guideSession.current) finishGuide('closed');
+    quitApp();
+  }, [finishGuide]);
 
   const installOrnament = useCallback((id: number, x: number, y: number): boolean => {
     const scene = sceneRef.current;
@@ -133,10 +313,12 @@ export const App: React.FC = () => {
       }
       showToast('Meydan ağacı ışıldıyor!');
     }
+    completeGuideAction('ornament');
     return true;
-  }, [stopped, scheduleSave, showToast]);
+  }, [completeGuideAction, stopped, scheduleSave, showToast]);
 
   const equipReward = useCallback((item: WinterReward, snowmanId: string) => {
+    if (!stateRef.current.winterCollection.unlocked.includes(item.id)) return;
     setState((prev) => {
       if (!prev.winterCollection.unlocked.includes(item.id)) return prev;
       const toggle = (selections: Record<string, string>, slot: string) => {
@@ -157,7 +339,8 @@ export const App: React.FC = () => {
       scheduleSave(next);
       return next;
     });
-  }, [scheduleSave]);
+    completeGuideAction('collection');
+  }, [completeGuideAction, scheduleSave]);
 
   const updateSettings = useCallback(
     (patch: Partial<SnowScapeSettings>) => {
@@ -169,14 +352,17 @@ export const App: React.FC = () => {
         scheduleSave(next);
         return next;
       });
-      if (typeof patch.alwaysOnTop === 'boolean') {
+      if (!guideSession.current && typeof patch.alwaysOnTop === 'boolean') {
         void window.snowscape?.setAlwaysOnTop(patch.alwaysOnTop);
       }
-      if (typeof patch.autoStart === 'boolean') {
+      if (!guideSession.current && typeof patch.autoStart === 'boolean') {
         void window.snowscape?.setAutoStart(patch.autoStart);
       }
+      if (typeof patch.plowCount === 'number') completeGuideAction(patch.plowCount > 0 ? 'plow-on' : 'plow-off');
+      if (typeof patch.liveWeatherScene === 'boolean') completeGuideAction('weather');
+      if (patch.performanceProfile) completeGuideAction('profile');
     },
-    [scheduleSave]
+    [completeGuideAction, scheduleSave]
   );
 
   const spawnSnowballFromReserve = useCallback(
@@ -193,16 +379,19 @@ export const App: React.FC = () => {
       }
 
       const viewport = viewportRef.current;
-      const spawnX = x ?? viewport.width * (0.35 + Math.random() * 0.3);
+      const guidedSpawn = guideStep.current === 'create';
+      const spawnX = x ?? viewport.width * (guidedSpawn ? .42 : .35 + Math.random() * .3);
       const spawnY = y ?? Math.max(80, snow.getSurfaceY(spawnX, viewport.height) - 90);
       const next = { ...cur, snowReserve: cur.snowReserve - 3 };
       stateRef.current = next;
       setState(next);
       scheduleSave(next);
-      physics.spawnBall(spawnX, spawnY, 20, (Math.random() - 0.5) * 2.5, 0);
+      physics.spawnBall(spawnX, guidedSpawn ? snow.getSurfaceY(spawnX) - 20 : spawnY,
+        20, guidedSpawn ? 0 : (Math.random() - 0.5) * 2.5, 0);
       soundRef.current?.playSnowPop();
+      completeGuideAction('create');
     },
-    [scheduleSave, showToast]
+    [completeGuideAction, scheduleSave, showToast]
   );
 
   // Initialize simulation engines once
@@ -230,6 +419,11 @@ export const App: React.FC = () => {
       }
       setState({ ...loaded, snowmen });
       sceneRef.current?.setCustomWallpaper(loaded.settings.customWallpaperUrl);
+      void api.shouldOfferGuide().then((offer) => {
+        if (!mounted || !offer || guideSession.current) return;
+        setGuide('welcome');
+        void api.saveGuideStatus('seen');
+      }).catch(() => {});
     });
     void api.getRuntimeState().then((value) => { if (mounted) setRuntime(value); });
 
@@ -361,9 +555,10 @@ export const App: React.FC = () => {
       const live = liveWeatherRef.current;
       const current = settings.liveWeatherScene && live.current && Date.now() - live.current.fetchedAt < WEATHER_SIMULATION_MAX_AGE
         ? live.input : null;
-      const { density, wind } = weatherSystem.controls(dt, current?.density ?? settings.snowDensity,
+      const activeWeather = practiceWeather.current ?? weatherSystem;
+      const { density, wind } = activeWeather.controls(dt, current?.density ?? settings.snowDensity,
         current?.wind ?? settings.windStrength, current !== null);
-      const weather = weatherSystem.update(dt, current?.mode ?? settings.weatherMode);
+      const weather = activeWeather.update(dt, current?.mode ?? settings.weatherMode);
       const precipitation = density / 100 * weather.accumulation;
       scene.update(dt, wind);
       const pointer = pointerRef.current;
@@ -585,6 +780,10 @@ export const App: React.FC = () => {
 
   // Windows may suppress DOM pointer events while the native window is click-through.
   useEffect(() => window.snowscape?.onOverlayCursor(syncClickThrough), [syncClickThrough]);
+  useEffect(() => {
+    const { x, y } = pointerRef.current;
+    syncClickThrough(x, y);
+  }, [guide, syncClickThrough]);
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -610,7 +809,10 @@ export const App: React.FC = () => {
         }
       }
       if (physics && snow && particles && physics.getDraggedBall()) {
+        const practiceBall = guideStep.current === 'grow' ? physics.getDraggedBall() : null;
+        const mass = practiceBall?.mass ?? 0;
         physics.moveDrag(x, y, snow, particles);
+        if (practiceBall && practiceBall.mass > mass) guideGrew.current = true;
       }
 
       const tree = treeGesture.current;
@@ -684,6 +886,7 @@ export const App: React.FC = () => {
         stateRef.current = next;
         setState(next);
         scheduleSave(next);
+        completeGuideAction('gift');
         return;
       }
 
@@ -730,7 +933,10 @@ export const App: React.FC = () => {
 
       const roof = sceneRef.current?.hitRoof(x, y);
       if (roof) {
-        if (sceneRef.current?.roofSnow.release(roof)) soundRef.current?.playSnowFall();
+        if (sceneRef.current?.roofSnow.release(roof)) {
+          soundRef.current?.playSnowFall();
+          completeGuideAction('roof');
+        }
         return;
       }
 
@@ -760,12 +966,13 @@ export const App: React.FC = () => {
           physics.startDrag(newBall, x, y);
           particles.emit('snow-puff', x, surfaceY - 4, 5, ['#FFFFFF']);
           soundRef.current?.playSnowPop();
+          completeGuideAction('create');
         }
       } else {
         setSelectedSnowmanId(null);
       }
     },
-    [installOrnament, stopped, scheduleSave, showToast, viewport.height, viewport.width]
+    [completeGuideAction, installOrnament, stopped, scheduleSave, showToast, viewport.height, viewport.width]
   );
 
   const handlePointerUp = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
@@ -786,7 +993,10 @@ export const App: React.FC = () => {
     if (tree && particles && !stopped) {
       const before = tree.tree.snow;
       sceneRef.current?.treeSnow.shake(tree.tree, 0.34 + tree.distance / 82, particles);
-      if (tree.tree.snow < before) soundRef.current?.playSnowFall(true);
+      if (tree.tree.snow < before) {
+        soundRef.current?.playSnowFall(true);
+        if (event.type === 'pointerup') completeGuideAction('tree');
+      }
       return;
     }
 
@@ -824,6 +1034,10 @@ export const App: React.FC = () => {
         : null;
       const released = physics.endDrag();
       stackPreviewRef.current = null;
+      if (guideGrew.current) {
+        guideGrew.current = false;
+        if (event.type === 'pointerup') completeGuideAction('grow');
+      }
 
       if (released && preview && snowmenSys && particles) {
         if (preview.targetType === 'ball') {
@@ -853,6 +1067,7 @@ export const App: React.FC = () => {
             });
             setSelectedSnowmanId(newSm.id);
             showToast('Kardan adam oluşturuldu! Kişiselleştirmek için tıklayın');
+            completeGuideAction('stack');
           }
         } else if (preview.targetType === 'snowman') {
           const targetId = preview.targetId;
@@ -882,13 +1097,14 @@ export const App: React.FC = () => {
         }
       }
     }
-  }, [installOrnament, stopped, scheduleSave, showToast, syncClickThrough, viewport.height, viewport.width]);
+  }, [completeGuideAction, installOrnament, stopped, scheduleSave, showToast, syncClickThrough, viewport.height, viewport.width]);
 
   const handleUpdateSnowman = useCallback(
     (
       id: string,
       patch: Omit<Partial<SnowmanData>, 'customization'> & { customization?: Partial<SnowmanCustomization> }
     ) => {
+      const previous = guideStep.current ? stateRef.current.snowmen.find((sm) => sm.id === id)?.customization : undefined;
       setState((prev) => {
         const next: SnowScapeState = {
           ...prev,
@@ -909,8 +1125,16 @@ export const App: React.FC = () => {
         scheduleSave(next);
         return next;
       });
+      if (previous && patch.customization) {
+        const changes = patch.customization;
+        if (changes.outfit && changes.outfit !== previous.outfit) completeGuideAction('outfit');
+        if ((changes.outfitColor && changes.outfitColor !== previous.outfitColor) ||
+            (changes.buttonColor && changes.buttonColor !== previous.buttonColor) ||
+            (changes.accessoryColor && changes.accessoryColor !== previous.accessoryColor)) completeGuideAction('color');
+        if (changes.accessory && changes.accessory !== previous.accessory) completeGuideAction('accessory');
+      }
     },
-    [scheduleSave, viewport.width]
+    [completeGuideAction, scheduleSave, viewport.width]
   );
 
   const handleDeleteSnowman = useCallback(
@@ -942,8 +1166,9 @@ export const App: React.FC = () => {
   );
 
   const handlePickWallpaper = useCallback(async () => {
+    if (guideSession.current) return;
     const picked = await window.snowscape?.pickCustomWallpaper();
-    if (!picked) return;
+    if (!picked || guideSession.current) return;
     updateSettings({
       customWallpaperPath: picked.path,
       customWallpaperUrl: picked.url
@@ -952,6 +1177,7 @@ export const App: React.FC = () => {
   }, [showToast, updateSettings]);
 
   const handleClearWallpaper = useCallback(async () => {
+    if (guideSession.current) return;
     await window.snowscape?.clearCustomWallpaper();
     updateSettings({
       customWallpaperPath: null,
@@ -968,13 +1194,73 @@ export const App: React.FC = () => {
   const toggleSettings = useCallback(() => {
     setWeatherEntry(false);
     setSettingsOpen((open) => !open); setCollectionOpen(false); setRewardsOpen(false); setSelectedOrnament(null);
-  }, []);
+    completeGuideAction('settings');
+  }, [completeGuideAction]);
   const openWeatherSettings = useCallback(() => {
     setWeatherEntry(true);
     setSettingsOpen(true); setCollectionOpen(false); setRewardsOpen(false); setSelectedOrnament(null);
   }, []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const spawnFromDock = useCallback(() => { if (!stopped) spawnSnowballFromReserve(); }, [stopped, spawnSnowballFromReserve]);
+
+  const toggleScenePause = useCallback(() => {
+    if (!guideSession.current) { togglePause(); return; }
+    setPracticePaused(!practicePaused);
+    completeGuideAction(practicePaused ? 'resume' : 'pause');
+  }, [completeGuideAction, practicePaused]);
+
+  const getGuideTarget = useCallback((step: GuideStep): GuideBounds | undefined => {
+    const element = (...selectors: string[]) => {
+      for (const selector of selectors) {
+        const node = document.querySelector<HTMLElement>(selector);
+        if (!node || !node.getClientRects().length) continue;
+        const { x, y, width, height } = node.getBoundingClientRect();
+        const panel = node.closest('.settings-drawer, .ornament-panel, .customizer-popover')?.getBoundingClientRect();
+        const left = Math.max(3, x - 5, panel?.left ?? 0), top = Math.max(3, y - 4, panel?.top ?? 0);
+        const right = Math.min(window.innerWidth - 3, x + width + 5, panel?.right ?? Infinity);
+        const bottom = Math.min(window.innerHeight - 3, y + height + 4, panel?.bottom ?? Infinity);
+        if (right - left > 6 && bottom - top > 6) return { x: left, y: top, width: right - left, height: bottom - top };
+      }
+    };
+    const circle = (x: number, y: number, radius: number) =>
+      ({ x: x - radius, y: y - radius, width: radius * 2, height: radius * 2 });
+    switch (step) {
+      case 'create': return element('.spawn-ball');
+      case 'grow': case 'delete': case 'stack': {
+        const menu = step === 'delete' && element('.ball-menu button');
+        if (menu) return menu;
+        const balls = physicsRef.current?.getBalls();
+        const ball = balls?.[step === 'stack' ? 1 : 0];
+        return ball ? circle(ball.body.position.x, ball.body.position.y, ball.radius + 8) : element('.spawn-ball');
+      }
+      case 'outfit': return element('.customizer-popover [aria-label="Kıyafet"]', '.customizer-tabs button:nth-child(2)');
+      case 'color': return element('.customizer-popover [title="Renk seç"]', '.customizer-tabs button:nth-child(3)');
+      case 'accessory': return element('.customizer-popover [aria-label="Aksesuar"]', '.customizer-tabs button:nth-child(4)');
+      case 'settings': return element('.settings-toggle');
+      case 'plow-on': case 'plow-off': return element('.plow-count input', '.settings-toggle');
+      case 'tree': {
+        const scene = sceneRef.current;
+        const width = viewportRef.current.width;
+        const candidate = scene?.treeSnow.trees.find((tree) => tree.layer === 'middle' && tree.x > width * .30 && tree.x < width * .45);
+        return candidate ? circle(candidate.x, candidate.y - candidate.scale * 28, 13) : undefined;
+      }
+      case 'roof': {
+        const scene = sceneRef.current;
+        const roof = scene?.roofSnow.roofs.find((item) => item.x > window.innerWidth * .1 &&
+          !scene.hitTree(item.x, item.y - item.height * .4));
+        return roof ? circle(roof.x, roof.y - roof.height * .4, 13) : undefined;
+      }
+      case 'gift': return guideGift.current && circle(guideGift.current.x, guideGift.current.y, guideGift.current.size + 8);
+      case 'ornament': {
+        const point = ornamentRef.current !== null && sceneRef.current?.plazaOrnamentSlots[0];
+        return point ? circle(point.x, point.y, 11) : element('.ornament-grid button:not(:disabled)', '.ornament-toggle');
+      }
+      case 'collection': return element('[data-reward="lamp"]:not(:disabled)', '.winter-tabs button:nth-child(2)', '.winter-toggle');
+      case 'weather': return element('.weather-mode-buttons', '.dock-weather-trigger');
+      case 'profile': return element('[aria-label="Performans profili"]', '.settings-toggle');
+      case 'pause': case 'resume': return element('.pause-toggle');
+    }
+  }, []);
 
   const theme = THEMES[state.settings.theme];
   const selectedSnowman = state.snowmen.find((s) => s.id === selectedSnowmanId) ?? null;
@@ -986,6 +1272,7 @@ export const App: React.FC = () => {
   return (
     <div
       className="snowscape-root"
+      data-guide-active={practicing || undefined}
       onPointerMove={handlePointerMove}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
@@ -1011,6 +1298,7 @@ export const App: React.FC = () => {
             physics?.removeBall(ball.id);
             stackPreviewRef.current = null;
             snowRef.current?.receiveSnow(ball.body.position.x, 23, ball.mass);
+            completeGuideAction('delete');
           }
           setBallMenu(null);
         }}>Kar topunu sil</button>
@@ -1058,20 +1346,22 @@ export const App: React.FC = () => {
 
       {settingsOpen && (
         <SettingsDrawer
-          key={weatherEntry ? 'weather' : 'settings'}
+          key={guide === 'plow-on' || guide === 'plow-off' ? 'guide-plow' : guide === 'profile' ? 'guide-profile' : weatherEntry ? 'weather' : 'settings'}
           settings={state.settings}
           weather={liveWeather}
           reserve={state.snowReserve}
           ground={groundSnow}
-          initialCategory={weatherEntry ? 'Kar ve Fizik' : undefined}
-          runtime={runtime}
+          initialCategory={guide === 'profile' ? 'Sistem' : weatherEntry || guide === 'plow-on' || guide === 'plow-off' ? 'Kar ve Fizik' : undefined}
+          runtime={viewRuntime}
+          practicing={practicing}
+          onStartGuide={startGuide}
           theme={theme}
           onChange={updateSettings}
           onPickWallpaper={handlePickWallpaper}
           onClearWallpaper={handleClearWallpaper}
-          onTogglePause={togglePause}
+          onTogglePause={toggleScenePause}
           onToggleHide={toggleHide}
-          onQuit={quitApp}
+          onQuit={quitFromSettings}
           onClose={closeSettings}
         />
       )}
@@ -1080,16 +1370,18 @@ export const App: React.FC = () => {
         theme={theme}
         weather={liveWeather}
         onOpenWeather={openWeatherSettings}
-        runtime={runtime}
+        runtime={viewRuntime}
         settingsOpen={settingsOpen}
         treeOpen={collectionOpen}
         rewardsOpen={rewardsOpen}
         onToggleTree={toggleTree}
         onToggleRewards={toggleRewards}
         onSpawnSnowball={spawnFromDock}
-        onTogglePause={togglePause}
+        onTogglePause={toggleScenePause}
         onToggleSettings={toggleSettings}
       />
+      {guide && <Onboarding step={guide} theme={theme} getTarget={getGuideTarget} onStart={startGuide}
+        onSkip={skipWelcome} onClose={closeGuide} onNavigate={navigateGuide} />}
     </div>
   );
 };

@@ -2,7 +2,9 @@
 
 SnowScape, Windows 10 ve 11 için etkileşimli bir masaüstü kış dünyasıdır. Şeffaf pencere birincil ekranın çalışma alanına yerleşir. Karla, karakterlerle ve kontrol panelleriyle etkileşime geçebilirsiniz. Boş alanlar, tıklamaları Windows’a geçirir.
 
-## v1.10.1 özellikleri
+## v1.11.0 özellikleri
+
+SnowScape ilk açılışta kısa bir karşılama kartı gösterir. **Kış dünyasını keşfet** düğmesiyle gerçek kontrolleri bir deneme sahnesinde kullanabilirsin. **Şimdilik atla** ile doğrudan masaüstüne dönersin. Rehbere daha sonra **Ayarlar → Sistem → Yardım ve Kullanım Rehberi** bölümünden ulaşabilirsin. Deneme hediyeleri, süsler ve ayarlar kişisel kayıtlarına aktarılmaz. Mevcut profiller rehberi ayarlardan isteğe bağlı olarak açabilir.
 
 - Masaüstünün altında katmanlı karlı tepeler, asimetrik orman kümeleri, yaşayan ahşap evler, doğal köy meydanı ve demiryolu. Beş tema, sahne opaklığı ve özel arka plan desteği.
 - Ön ve arka plan kar yağışı, düzensiz kar örtüsü, yoğun kar bölgelerine sırayla giden ve kullanılabilir yığınlar oluşturan küreme araçları.
@@ -27,8 +29,8 @@ Küreme araçları yoğun kar bölgelerine sırayla gider. Bir aracın rotasınd
 
 Windows x64 için sürüm çıktıları `release/` dizinindedir.
 
-- `SnowScape-Setup-1.10.1-x64.exe` ile kurulum yapılır.
-- `SnowScape-Portable-1.10.1-x64.exe` doğrudan çalıştırılır.
+- `SnowScape-Setup-1.11.0-x64.exe` ile kurulum yapılır.
+- `SnowScape-Portable-1.11.0-x64.exe` doğrudan çalıştırılır.
 - `release/SHA256SUMS.txt` iki çalıştırıcının SHA-256 özetini içerir.
 
 Ayarlar, kardan adamlar, kar rezervi ve koleksiyonlar Electron kullanıcı verisi dizinindeki `snowscape-state.json` dosyasında tutulur. Önceki geçerli kayıt aynı dizinde `snowscape-state.json.bak` olarak saklanır. Önceden kaydedilmiş sahne opaklığı yüklenir. Yeni profiller yüzde 72 opaklıkla açılır ve Görünüm kategorisinden ayarlanabilir. Özel arka plan yalnızca SnowScape içinde gösterilir.
@@ -40,6 +42,8 @@ v1.10.1, orman katmanlarını ve çok az değişen kar yüzeyini önbellekten te
 **Canlı hava durumu** için sağ alttaki sıcaklığa tıklayın. Şehir ve ilçe arayın veya Windows konumunu bir kez kullanmaya izin verin. Klasik Kış varsayılan sahne modudur. Gösterge iki modda da çalışır. Yalnızca Canlı Hava Durumu, yeni kar yağışını ve rüzgârı gerçek veriye göre değiştirir.
 
 Son alınan hava verisi ve konum tercihi yerel olarak saklanır. İnternet kesilince son değer eski veri etiketiyle gösterilir. Son hava verisi bir saati geçtiğinde sahnede klasik ayarlara dönülür. Kullanıcı bir konum seçmeden periyodik sorgu başlamaz. Windows konumundan kullanılan yaklaşık koordinatlar hava durumu için Open-Meteo’ya gönderilir. Ücretsiz API ticari olmayan kullanım içindir. [Open-Meteo koşulları](https://open-meteo.com/en/terms) · [Kaynak bildirimleri](THIRD_PARTY_NOTICES.md)
+
+Karşılama ve rehber tercihi ayrı `onboarding.json` dosyasında saklanır. Rehber sırasında konum seçiminin nerede yapıldığı gösterilir. Arama ve Windows konum izni normal sahneye döndüğünde kullanılabilir.
 
 [Kurulum ve kullanım kılavuzu](KULLANIM.md) · [Test raporu](TEST_REPORT.md) · [Üçüncü taraf lisansları](THIRD_PARTY_NOTICES.md)
 

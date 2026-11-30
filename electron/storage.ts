@@ -4,6 +4,7 @@ import { sanitizeGiftRewards } from '../shared/giftRewards';
 import { sanitizeOrnaments } from '../shared/ornaments';
 import { sanitizeSnowmanRewards, sanitizeWinterCollection } from '../shared/winterCollection';
 import { MAX_SNOW_RESERVE } from '../shared/types';
+import type { GuideStatus } from '../shared/onboarding';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
@@ -97,6 +98,12 @@ export function getStateFilePath(): string {
   return path.join(app.getPath('userData'), 'snowscape-state.json');
 }
 
+export function shouldOfferGuide(): boolean {
+  const dir = app.getPath('userData');
+  return !['onboarding.json', 'onboarding.json.tmp', 'snowscape-state.json', 'snowscape-state.json.bak', 'snowscape-state.json.tmp',
+    'live-weather.json', 'Preferences'].some((file) => fs.existsSync(path.join(dir, file)));
+}
+
 function readSnapshot(filePath: string): { raw: string; state: SnowScapeState } | null {
   try {
     const raw = fs.readFileSync(filePath, 'utf-8');
@@ -139,6 +146,25 @@ function atomicWrite(filePath: string, contents: string): void {
     fs.closeSync(handle);
   }
   fs.renameSync(tmpPath, filePath);
+}
+
+export function saveGuideStatus(status: GuideStatus): boolean {
+  try {
+    const dir = app.getPath('userData');
+    const file = path.join(dir, 'onboarding.json');
+    let completed = status === 'completed';
+    if (!completed) {
+      try {
+        const previous = JSON.parse(fs.readFileSync(file, 'utf-8')) as { status?: GuideStatus; completed?: boolean };
+        completed = previous.completed === true || previous.status === 'completed';
+      } catch { /* The marker does not affect the game save. */ }
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    atomicWrite(file, JSON.stringify({ version: 1, status, completed }));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function savePersistedState(state: SnowScapeState): boolean {

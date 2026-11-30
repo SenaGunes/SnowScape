@@ -37,6 +37,86 @@ body,
   pointer-events: auto;
 }
 
+.guide-card {
+  position: fixed;
+  z-index: 52;
+  top: clamp(10px, 6vh, 58px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100vh - 70px);
+  overflow: auto;
+  padding: 16px;
+  color: var(--guide-text);
+  background: rgba(249, 251, 255, .96);
+  border: 1px solid rgba(138, 166, 195, .55);
+  border-radius: 18px;
+  box-shadow: 0 12px 30px rgba(53, 76, 104, .18);
+  animation: guide-appear .18s ease-out both;
+}
+
+.guide-card[data-guide-step="welcome"] { text-align: center; padding: 18px; }
+.guide-logo { display: block; margin: 0 auto 7px; }
+.guide-card h2 { margin: 3px 26px 6px 0; font-size: 1rem; line-height: 1.25; }
+.guide-card[data-guide-step="welcome"] h2 { margin-right: 0; }
+.guide-card p { margin: 0; font-size: .82rem; line-height: 1.45; }
+.guide-close { position: absolute; right: 11px; top: 10px; }
+.guide-progress {
+  display: flex; justify-content: space-between; margin-right: 32px;
+  font-size: .72rem; font-weight: 600; color: #546a80;
+}
+.guide-actions { display: flex; gap: 5px; margin-top: 12px; flex-wrap: wrap; }
+.guide-card[data-guide-step="welcome"] .guide-actions { justify-content: center; }
+.guide-actions button {
+  padding: 7px 10px;
+  font: 600 .75rem var(--font-ui);
+  color: inherit;
+  background: #edf3fa;
+  border: 1px solid rgba(138, 166, 195, .52);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.guide-actions .guide-primary {
+  background: color-mix(in srgb, var(--guide-accent) 27%, #f7fcff);
+  border-color: var(--guide-accent);
+}
+.guide-actions button:hover:not(:disabled) { border-color: #6685a4; }
+.guide-actions button:disabled { opacity: .52; cursor: default; }
+.guide-card button:focus-visible { outline: 2px solid #55768a; outline-offset: 2px; }
+.guide-highlight {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  border-radius: 999px;
+  border: 2px solid #f7e5ae;
+  box-shadow: 0 0 0 2px rgba(78, 111, 158, .60), 0 0 12px rgba(247, 229, 174, .52);
+}
+.guide-highlight::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 4px);
+  top: -9px;
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid #577492;
+  border-bottom: 2px solid #577492;
+  transform: rotate(45deg);
+}
+.settings-guide { margin: 10px 0 4px; }
+.settings-guide h4 { margin: 0 0 5px; }
+@keyframes guide-appear { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .guide-card { animation: none; } }
+
+@media (max-width: 720px) {
+  .guide-card:not([data-guide-step="welcome"]) { top: 8px; padding: 12px; max-height: 138px; }
+  .guide-card:not([data-guide-step="welcome"]) .guide-actions { margin-top: 8px; }
+  [data-guide-active] :is(.settings-drawer, .ornament-panel) { max-height: max(65px, calc(100vh - 221px)); }
+  [data-guide-active] .customizer-popover {
+    top: max(150px, calc(100vh - 395px)) !important;
+    max-height: max(65px, min(320px, calc(100vh - 221px))) !important;
+  }
+}
+
 .glass-panel {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);

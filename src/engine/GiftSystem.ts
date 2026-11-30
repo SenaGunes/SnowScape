@@ -24,6 +24,7 @@ export interface GiftBox {
   phase: 'fall' | 'bounce' | 'landed' | 'opening';
   age: number;
   reward: GiftReward | null;
+  practice?: boolean;
 }
 
 export class GiftSystem {
@@ -44,6 +45,15 @@ export class GiftSystem {
 
   public clear(): void {
     this.boxes.length = 0;
+  }
+
+  public placePracticeGift(x: number, y: number): GiftBox | undefined {
+    if (!this.drop(x, y, 0)) return;
+    const box = this.boxes[this.boxes.length - 1];
+    box.phase = 'landed';
+    box.vy = 0;
+    box.practice = true;
+    return box;
   }
 
   public update(dt: number, width: number, height: number, snow: SnowEngine, particles: ParticleSystem): void {
@@ -72,7 +82,7 @@ export class GiftSystem {
         }
       } else {
         box.y = snow.getSurfaceY(box.x, height) - box.size * .75;
-        if (box.age >= (box.phase === 'opening' ? 1.75 : 52)) this.boxes.splice(i, 1);
+        if (box.phase === 'opening' ? box.age >= 1.75 : !box.practice && box.age >= 52) this.boxes.splice(i, 1);
       }
     }
   }

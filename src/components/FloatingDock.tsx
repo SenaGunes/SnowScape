@@ -43,7 +43,7 @@ export const FloatingDock = React.memo(function FloatingDock({
       <WeatherIndicator state={weather} onOpen={onOpenWeather} />
 
       <button
-        type="button" className="dock-btn ornament-toggle" title="Ağaç süsleri" aria-label="Ağaç süsleri"
+        type="button" className="dock-btn ornament-toggle" title="Meydan ağacına asacağın süsleri seç" aria-label="Ağaç süsleri"
         aria-expanded={treeOpen} onClick={onToggleTree}
         style={{ background: treeOpen ? theme.uiAccent : theme.uiAccentSoft, color: treeOpen ? '#fff' : theme.uiText }}>
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -51,7 +51,7 @@ export const FloatingDock = React.memo(function FloatingDock({
         </svg>
       </button>
       <button
-        type="button" className="dock-btn winter-toggle" title="Kış koleksiyonu" aria-label="Kış koleksiyonu"
+        type="button" className="dock-btn winter-toggle" title="Kazanılan koleksiyon öğelerini gör ve kullan" aria-label="Kış koleksiyonu"
         aria-expanded={rewardsOpen} onClick={onToggleRewards}
         style={{ background: rewardsOpen ? theme.uiAccent : theme.uiAccentSoft, color: rewardsOpen ? '#fff' : theme.uiText }}>
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -70,10 +70,10 @@ export const FloatingDock = React.memo(function FloatingDock({
 
       <button
         type="button"
-        className="dock-btn"
+        className="dock-btn pause-toggle"
         style={{ background: theme.uiAccentSoft, color: theme.uiText }}
         onClick={onTogglePause}
-        title={runtime.paused ? 'Devam Et' : 'Duraklat'}
+        title={runtime.paused ? 'Kış sahnesini sürdür' : 'Kış sahnesini duraklat'}
         aria-label={runtime.paused ? 'Devam Et' : 'Duraklat'}
         aria-pressed={runtime.paused}
       >
@@ -84,7 +84,7 @@ export const FloatingDock = React.memo(function FloatingDock({
 
       <button
         type="button"
-        className="dock-btn"
+        className="dock-btn settings-toggle"
         style={{
           background: settingsOpen ? theme.uiAccent : theme.uiAccentSoft,
           color: settingsOpen ? '#FFFFFF' : theme.uiText

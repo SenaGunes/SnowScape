@@ -1,12 +1,14 @@
-# SnowScape v1.10.1 kullanım kılavuzu
+# SnowScape v1.11.0 kullanım kılavuzu
 
 ## Başlatma
 
-- **Kurulumlu sürüm** için `SnowScape-Setup-1.10.1-x64.exe` dosyasını açıp sihirbazı izleyin.
-- **Portable sürüm** için `SnowScape-Portable-1.10.1-x64.exe` dosyasını doğrudan açın. Bu sürüm de kayıtları Windows kullanıcı profilinde saklar.
+- **Kurulumlu sürüm** için `SnowScape-Setup-1.11.0-x64.exe` dosyasını açıp sihirbazı izleyin.
+- **Portable sürüm** için `SnowScape-Portable-1.11.0-x64.exe` dosyasını doğrudan açın. Bu sürüm de kayıtları Windows kullanıcı profilinde saklar.
 - Dosya özetini denetlemek için PowerShell’de `Get-FileHash -Algorithm SHA256 <dosya>` komutunu kullanın. Sonucu `SHA256SUMS.txt` ile karşılaştırın.
 
 ## Masaüstünde oynama
+
+Yeni profilde **Kış dünyasını keşfet** ile deneme rehberini açabilirsiniz. İlk açılışı atladıysanız veya önceki sürümden geldiyseniz **Ayarlar → Sistem → Yardım ve Kullanım Rehberi** bölümünde **Rehberi yeniden başlat** düğmesini kullanın.
 
 1. Sağ alttaki **Kar Topu** düğmesiyle bir top bırakın. Topu karda sürükleyerek büyütün ve kardan adam yapmak için başka bir topun üstüne bırakın.
 2. Kardan adama tıklayıp görünümünü kişiselleştirin. Kullanmadığınız gevşek kar topuna sağ tıklayıp silebilirsiniz.

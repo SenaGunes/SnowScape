@@ -21,6 +21,8 @@ interface SettingsDrawerProps {
   onToggleHide: () => void;
   onQuit: () => void;
   onClose: () => void;
+  practicing: boolean;
+  onStartGuide: () => void;
 }
 
 const CATEGORIES = ['Görünüm', 'Kar ve Fizik', 'Çevre ve Canlı Dünya', 'Ses', 'Sistem'] as const;
@@ -41,7 +43,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onTogglePause,
   onToggleHide,
   onQuit,
-  onClose
+  onClose,
+  practicing,
+  onStartGuide
 }) => {
   const [category, setCategory] = React.useState<(typeof CATEGORIES)[number]>(initialCategory ?? CATEGORIES[0]);
   return (
@@ -171,7 +175,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       </section>
       <section hidden={category !== 'Kar ve Fizik'} aria-label="Kar ve Fizik">
         {category === 'Kar ve Fizik' && <WeatherControls state={weather} liveScene={settings.liveWeatherScene === true}
-          reserve={reserve} ground={ground} onMode={(liveWeatherScene) => onChange({ liveWeatherScene })} />}
+          reserve={reserve} ground={ground} practicing={practicing}
+          onMode={(liveWeatherScene) => onChange({ liveWeatherScene })} />}
         <label className="toggle-row">
           <span>Yağış modu</span>
           <select className="text-input" style={{ width: 'auto' }} value={settings.weatherMode}
@@ -213,7 +218,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           />
         </div>
 
-        <div className="slider-row">
+        <div className="slider-row plow-count">
           <div className="slider-head">
             <span>Kar Küreme Aracı</span>
             <span>{settings.plowCount} adet</span>
@@ -330,6 +335,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             onChange={(e) => onChange({ autoStart: e.target.checked })}
           />
         </label>
+
+        {category === 'Sistem' && <section className="settings-guide" aria-label="Yardım ve Kullanım Rehberi">
+          <h4 className="section-label">Yardım ve Kullanım Rehberi</h4>
+          <button type="button" className="chip-btn" onClick={onStartGuide}>Rehberi yeniden başlat</button>
+        </section>}
 
         <div style={{ display: 'flex', gap: 6, marginTop: 12 }}>
           <button

@@ -13,6 +13,35 @@ import { planSleighFlight } from '../shared/sleighRoutes.ts';
 import { PERFORMANCE_PROFILES, resolvePerformanceProfile } from '../shared/performance.ts';
 import { ballSnowMass, SNOW_PER_RESERVE, splitSnowCredit } from '../shared/snowMass.ts';
 import { liveSnowControls, weatherPresentation, sanitizeCurrentWeather, sanitizeWeatherPlace } from '../shared/liveWeather.ts';
+import { advanceGuide, GUIDE_STEPS, isGuideStatus } from '../shared/onboarding.ts';
+import { GiftSystem } from '../src/engine/GiftSystem.ts';
+
+test('Onboarding advances only on the expected action and completes after resume', () => {
+  assert.equal(new Set(GUIDE_STEPS).size, GUIDE_STEPS.length);
+  for (let index = 0; index < GUIDE_STEPS.length; index++) {
+    const step = GUIDE_STEPS[index];
+    const wrong = GUIDE_STEPS[(index + 3) % GUIDE_STEPS.length];
+    assert.equal(advanceGuide(step, wrong), null);
+    assert.equal(advanceGuide(step, step), GUIDE_STEPS[index + 1] ?? 'completed');
+  }
+  assert.equal(isGuideStatus('completed'), true);
+  assert.equal(isGuideStatus('welcome'), false);
+  assert.equal(isGuideStatus({ status: 'skipped' }), false);
+});
+
+test('A practice gift is immediately interactive, survives waiting and then uses the normal opening lifecycle', () => {
+  const gifts = new GiftSystem();
+  const terrain = new SnowEngine(800, 600);
+  const particles = new ParticleSystem();
+  const example = gifts.placePracticeGift(402, 540);
+  assert.equal(gifts.hit(402, 540), example);
+  gifts.update(53, 800, 600, terrain, particles);
+  assert.equal(gifts.hit(example.x, example.y), example);
+  assert.ok(gifts.open(example.id, [], particles));
+  assert.equal(gifts.open(example.id, [], particles), null);
+  gifts.update(2, 800, 600, terrain, particles);
+  assert.equal(gifts.boxes.length, 0);
+});
 
 test('Live snow responds to snowy WMO codes and measured snowfall, not rain, and uses signed wind', async () => {
   const { WeatherSystem } = await import('../src/engine/WeatherSystem.ts');

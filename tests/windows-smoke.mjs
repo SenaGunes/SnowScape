@@ -23,6 +23,7 @@ const weatherCheck = weatherSoak || env.SNOWSCAPE_QA_WEATHER === '1';
 const celebrationCheck = sceneCheck || env.SNOWSCAPE_QA_CELEBRATION === '1';
 const panelCheck = celebrationCheck || env.SNOWSCAPE_QA_PANEL === '1';
 const releaseCheck = env.SNOWSCAPE_QA_RELEASE === '1';
+const guideCheck = env.SNOWSCAPE_QA_GUIDE;
 const performanceLog = env.SNOWSCAPE_QA_PERFORMANCE_LOG;
 const soakSeconds = Number(env.SNOWSCAPE_QA_SOAK_SECONDS || 0);
 if (celebrationCheck || snowSoak) {
@@ -184,6 +185,12 @@ async function measureResources() {
 }
 
 async function performanceRun() {
+  if (env.SNOWSCAPE_QA_STATIC_SCENE === '1') {
+    await writeFile(join(profile, 'snowscape-state.json'), JSON.stringify({
+      version: 1, settings: { plowCount: 0, livingWorldEnabled: false, weatherMode: 'flurries',
+        snowDensity: 55, windStrength: 10, performanceProfile: 'balanced' }
+    }));
+  }
   const client = await launch();
   await waitForRenderer(client, "Boolean(document.querySelector('.snowscape-canvas'))");
   if (weatherCheck) await checkWeather(client);
@@ -275,9 +282,12 @@ async function checkPowerEvents(client) {
   } finally { main.close(); }
 }
 
-async function checkNativePointer(client, metrics) {
+async function checkNativePointer(client, metrics, withGuide = false) {
   assert.equal(metrics.scaleFactor, 1);
   const dock = await client.evaluate("document.querySelector('[title=\"SnowScape Ayarları\"]').getBoundingClientRect().toJSON()");
+  const guideButton = withGuide
+    ? await client.evaluate("document.querySelector('.guide-actions .guide-primary').getBoundingClientRect().toJSON()")
+    : dock;
   await client.evaluate('window.snowscape.setAlwaysOnTop(true)');
   const command = `
 Add-Type -TypeDefinition @'
@@ -308,22 +318,26 @@ $null = [SnowPointerProbe]::GetCursorPos([ref]$old)
 try {
   $sky = PointerTarget SKY_X SKY_Y
   $dock = PointerTarget DOCK_X DOCK_Y
+  $guide = PointerTarget GUIDE_X GUIDE_Y
   $tray = [SnowPointerProbe]::FindWindow('Shell_TrayWnd',$null)
   $rect = New-Object 'SnowPointerProbe+Rect'
   $null = [SnowPointerProbe]::GetWindowRect($tray,[ref]$rect)
   $taskbar = PointerTarget ([int](($rect.L+$rect.R)/2)) ([int](($rect.T+$rect.B)/2))
-  @{sky=$sky;dock=$dock;taskbar=$taskbar} | ConvertTo-Json -Compress
+  @{sky=$sky;dock=$dock;taskbar=$taskbar;guide=$guide} | ConvertTo-Json -Compress
 } finally { $null = [SnowPointerProbe]::SetCursorPos($old.X,$old.Y) }
 `.replace('SKY_X', String(Math.round(metrics.x + metrics.width * .58)))
     .replace('SKY_Y', String(Math.round(metrics.y + metrics.height * .22)))
     .replace('DOCK_X', String(Math.round(metrics.x + dock.x + dock.width / 2)))
-    .replace('DOCK_Y', String(Math.round(metrics.y + dock.y + dock.height / 2)));
+    .replace('DOCK_Y', String(Math.round(metrics.y + dock.y + dock.height / 2)))
+    .replace('GUIDE_X', String(Math.round(metrics.x + guideButton.x + guideButton.width / 2)))
+    .replace('GUIDE_Y', String(Math.round(metrics.y + guideButton.y + guideButton.height / 2)));
   try {
     const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-Command', command]);
     const hits = JSON.parse(stdout);
     assert.ok(hits.sky && hits.sky.toLowerCase() !== 'snowscape', JSON.stringify(hits));
     assert.equal(hits.dock?.toLowerCase(), 'snowscape', JSON.stringify(hits));
     assert.equal(hits.taskbar?.toLowerCase(), 'explorer', JSON.stringify(hits));
+    if (withGuide) assert.equal(hits.guide?.toLowerCase(), 'snowscape', JSON.stringify(hits));
     console.log('Native Windows targets:', JSON.stringify(hits));
   } finally {
     await client.evaluate('window.snowscape.setAlwaysOnTop(false)');
@@ -1007,6 +1021,7 @@ async function checkWeatherSoak() {
 }
 
 try {
+  if (!guideCheck) await writeFile(join(profile, 'onboarding.json'), '{"version":1,"status":"completed","completed":true}');
   if (celebrationCheck || snowSoak) {
     const args = snowSoak
       ? ['--input-type=module', '-e', "import {createServer} from 'vite'; await (await createServer({server:{host:'127.0.0.1',port:5174,watch:{ignored:()=>true},hmr:false}})).listen()"]
@@ -1020,7 +1035,8 @@ try {
       await delay(100);
     }
   }
-  if (performanceLog) await performanceRun();
+  if (guideCheck) await checkGuide(guideCheck);
+  else if (performanceLog) await performanceRun();
   else if (snowSoak) await checkNaturalSnow();
   else if (weatherSoak) await checkWeatherSoak();
   else await runSmoke();
@@ -1042,6 +1058,224 @@ try {
     console.error('Temporary test profile is still locked:', profile);
     process.exitCode ||= 1;
   }
+}
+
+async function checkGuide(mode) {
+  if (mode === 'legacy') {
+    await writeFile(join(profile, 'snowscape-state.json'), JSON.stringify({
+      version: 1, settings: { backgroundOpacity: .35, plowCount: 1 }, snowReserve: 57,
+      snowmen: [snowman], ornaments: { unlocked: [0], placed: [0] },
+      winterCollection: { unlocked: ['lamp'], active: { village: 'lamp' } }
+    }));
+  }
+  const marker = () => readFile(join(profile, 'onboarding.json'), 'utf8').then(JSON.parse);
+  let client = await launch();
+  const hasGuide = "Boolean(document.querySelector('.guide-card'))";
+  const step = async (name) => {
+    await waitForRenderer(client, `document.querySelector('.guide-card')?.dataset.guideStep === '${name}'`);
+    console.log('Guide step:', name);
+  };
+  const noGuide = async () => {
+    await waitForRenderer(client, "Boolean(document.querySelector('.floating-dock'))");
+    await delay(420);
+    assert.equal(await client.evaluate(hasGuide), false);
+  };
+  const click = async (selector) => {
+    await waitForRenderer(client, `Boolean(document.querySelector(${JSON.stringify(selector)}))`);
+    await client.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  };
+  const clickLabel = async (selector, label) => client.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})]
+    .find(el => el.textContent.trim() === ${JSON.stringify(label)}).click()`);
+  const ringCenter = async () => {
+    await waitForRenderer(client, "Boolean(document.querySelector('.guide-highlight:not([hidden])')?.style.width)");
+    return client.evaluate(`(() => {
+      const ring = document.querySelector('.guide-highlight');
+      const { x, y, width, height } = ring.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    })()`);
+  };
+  const pointer = async (type, point, button = 'left', buttons = type === 'mousePressed' ? 1 : 0) =>
+    client.send('Input.dispatchMouseEvent', { type, ...point, button, buttons, clickCount: 1 });
+  const clickRing = async (button = 'left') => {
+    const point = await ringCenter();
+    await pointer('mouseMoved', point, 'none', 0);
+    await pointer('mousePressed', point, button, button === 'right' ? 2 : 1);
+    await pointer('mouseReleased', point, button);
+  };
+  const openFromHelp = async () => {
+    await click('.settings-toggle');
+    await clickLabel('.settings-categories button', 'Sistem');
+    await click('.settings-guide button');
+    await step('create');
+  };
+  const changePlows = async (value) => {
+    await client.evaluate(`(() => {
+      const input = document.querySelector('.plow-count input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '${value}');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+  };
+  if (mode === 'legacy') {
+    await noGuide();
+    const saved = await client.evaluate('window.snowscape.loadState()');
+    assert.equal(saved.snowReserve, 57);
+    assert.deepEqual(saved.snowmen, [snowman]);
+    await client.evaluate('window.snowscape.togglePause()');
+    await waitForRenderer(client, "document.querySelector('.pause-toggle').getAttribute('aria-pressed') === 'true'");
+    const frozenCanvas = `(() => {
+      const reduced = document.createElement('canvas');
+      reduced.width = 48; reduced.height = 24;
+      reduced.getContext('2d').drawImage(document.querySelector('.snowscape-canvas'),0,0,reduced.width,reduced.height);
+      return reduced.toDataURL();
+    })()`;
+    const beforeBitmap = await client.evaluate(frozenCanvas);
+    await openFromHelp();
+    await click('.spawn-ball');
+    await step('grow');
+    await click('.guide-close');
+    await noGuide();
+    assert.deepEqual(await client.evaluate('window.snowscape.loadState()'), saved);
+    assert.equal((await client.evaluate('window.snowscape.getRuntimeState()')).paused, true);
+    assert.equal(await client.evaluate(frozenCanvas), beforeBitmap);
+    assert.equal((await marker()).status, 'closed');
+    await quit(client);
+    return;
+  }
+
+  await step('welcome');
+  assert.equal(await client.evaluate("document.querySelector('.guide-card h2').textContent"), "SnowScape'e hoş geldin!");
+  await waitForRenderer(client, "document.querySelector('.guide-logo').naturalWidth > 0");
+  assert.equal((await marker()).status, 'seen');
+  if (mode === 'native') {
+    await clickLabel('.guide-actions button', 'Kış dünyasını keşfet');
+    await step('create');
+    await checkNativePointer(client, await client.evaluate('window.snowscape.getDisplayMetrics()'), true);
+    await click('.guide-close');
+    await quit(client);
+    return;
+  }
+  const initial = await client.evaluate('window.snowscape.loadState()');
+  if (mode === 'skip') {
+    await clickLabel('.guide-actions button', 'Şimdilik atla');
+    await noGuide();
+    assert.equal((await marker()).status, 'skipped');
+    await quit(client);
+    client = await launch();
+    await noGuide();
+    await openFromHelp();
+    await click('.guide-close');
+    await quit(client);
+    return;
+  }
+
+  for (const [width, height, scale] of [[320,360,1], [1366,768,1], [1536,864,1.25], [3840,2160,1]]) {
+    await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+    await waitForRenderer(client, `innerWidth === ${width}`);
+    assert.equal(await client.evaluate(`(() => {
+      const { left, top, right, bottom } = document.querySelector('.guide-card').getBoundingClientRect();
+      return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
+    })()`), true);
+  }
+  await client.send('Emulation.clearDeviceMetricsOverride');
+  await delay(450);
+  await clickLabel('.guide-actions button', 'Kış dünyasını keşfet');
+  await step('create');
+  assert.equal(await client.evaluate("getComputedStyle(document.querySelector('.guide-highlight')).pointerEvents"), 'none');
+  await click('.spawn-ball');
+  await step('grow');
+  let origin = await ringCenter();
+  await pointer('mouseMoved', origin, 'none', 0);
+  await pointer('mousePressed', origin);
+  const moved = { x: origin.x + 60, y: origin.y + 4 };
+  await pointer('mouseMoved', moved, 'none', 1);
+  await pointer('mouseReleased', moved);
+  await step('delete');
+  await clickRing('right');
+  await click('.ball-menu button');
+  await step('stack');
+  origin = await ringCenter();
+  const width = await client.evaluate('innerWidth');
+  await pointer('mouseMoved', origin, 'none', 0);
+  await pointer('mousePressed', origin);
+  await pointer('mouseMoved', { x: origin.x, y: origin.y - 100 }, 'none', 1);
+  await pointer('mouseMoved', { x: width * .4, y: origin.y - 100 }, 'none', 1);
+  const top = { x: width * .4, y: origin.y - 50 };
+  await pointer('mouseMoved', top, 'none', 1);
+  await pointer('mouseReleased', top);
+  await step('outfit');
+  await clickLabel('.customizer-tabs button', 'Kıyafet');
+  await click('[aria-label="Kıyafet"] button:nth-child(2)');
+  await step('color');
+  await clickLabel('.customizer-tabs button', 'Renk ve desen');
+  await click('[title="Renk seç"]');
+  await step('accessory');
+  await clickLabel('.customizer-tabs button', 'Aksesuar');
+  await click('[aria-label="Aksesuar"] button:nth-child(2)');
+  await step('settings');
+  await click('.settings-toggle');
+  await step('plow-on');
+  await client.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 360, deviceScaleFactor: 1, mobile: false });
+  await waitForRenderer(client, "innerWidth === 320");
+  assert.equal(await client.evaluate(`(() => {
+    const card = document.querySelector('.guide-card').getBoundingClientRect();
+    const panel = document.querySelector('.settings-drawer').getBoundingClientRect();
+    return card.bottom <= panel.top && panel.bottom <= innerHeight;
+  })()`), true);
+  await client.send('Emulation.clearDeviceMetricsOverride');
+  await delay(350);
+  await changePlows(1);
+  await step('plow-off');
+  await changePlows(0);
+  await step('tree');
+  await clickRing();
+  await step('roof');
+  await clickRing();
+  await step('gift');
+  await clickRing();
+  await step('ornament');
+  await click('.ornament-toggle');
+  await click('.ornament-grid button:not(:disabled)');
+  await waitForRenderer(client, "parseFloat(document.querySelector('.guide-highlight').style.width) === 22");
+  await clickRing();
+  await step('collection');
+  await click('.winter-toggle');
+  await click('.winter-tabs button:nth-child(2)');
+  await click('[data-reward="lamp"]:not(:disabled)');
+  await step('weather');
+  await click('.dock-weather-trigger');
+  await click('.weather-locate');
+  await waitForRenderer(client, "document.querySelector('.weather-controls [role=status]')?.textContent.includes('rehberden sonra')");
+  assert.equal((await client.evaluate('window.snowscape.getWeather()')).place, null);
+  await clickLabel('.weather-mode-buttons button', 'Canlı Hava Durumu');
+  await step('profile');
+  await clickLabel('[aria-label="Performans profili"] button', 'Düşük');
+  await step('pause');
+  await click('.pause-toggle');
+  await step('resume');
+  assert.equal((await client.evaluate('window.snowscape.getRuntimeState()')).paused, false);
+  assert.equal((await measure(client)).frames, 0);
+  await click('.pause-toggle');
+  await noGuide();
+  assert.equal((await marker()).status, 'completed');
+  assert.equal((await marker()).completed, true);
+  assert.deepEqual(await client.evaluate('window.snowscape.loadState()'), initial);
+  assert.ok((await measure(client)).frames > 25);
+  await quit(client);
+  client = await launch();
+  await noGuide();
+  await openFromHelp();
+  await clickLabel('.guide-actions button', 'İleri');
+  await step('grow');
+  await clickLabel('.guide-actions button', 'Geri');
+  await step('create');
+  await clickLabel('.guide-actions button', 'Adımı atla');
+  await step('grow');
+  await click('.guide-close');
+  await noGuide();
+  assert.equal((await marker()).status, 'closed');
+  assert.equal((await marker()).completed, true);
+  assert.deepEqual(client.errors, []);
+  await quit(client);
 }
 
 async function runSmoke() {

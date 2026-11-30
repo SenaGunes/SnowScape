@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { WeatherPlace, WeatherState } from '../shared/liveWeather';
+import type { GuideStatus } from '../shared/onboarding';
 import type {
   DisplayMetrics,
   SnowScapeState,
@@ -11,6 +12,8 @@ export type TrayAction = 'open-settings' | 'spawn-snowball';
 export interface SnowScapeBridge {
   loadState: () => Promise<SnowScapeState>;
   saveState: (state: SnowScapeState) => Promise<boolean>;
+  shouldOfferGuide: () => Promise<boolean>;
+  saveGuideStatus: (status: GuideStatus) => Promise<boolean>;
   setIgnoreMouseEvents: (ignore: boolean) => void;
   pickCustomWallpaper: () => Promise<{ url: string; path: string } | null>;
   clearCustomWallpaper: () => Promise<boolean>;
@@ -37,6 +40,8 @@ export interface SnowScapeBridge {
 const bridge: SnowScapeBridge = {
   loadState: () => ipcRenderer.invoke('snowscape:load-state'),
   saveState: (state) => ipcRenderer.invoke('snowscape:save-state', state),
+  shouldOfferGuide: () => ipcRenderer.invoke('snowscape:guide-offer'),
+  saveGuideStatus: (status) => ipcRenderer.invoke('snowscape:guide-status', status),
   setIgnoreMouseEvents: (ignore) => {
     ipcRenderer.send('snowscape:set-ignore-mouse', Boolean(ignore));
   },

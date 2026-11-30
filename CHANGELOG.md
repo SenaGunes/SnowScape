@@ -1,5 +1,12 @@
 # Değişiklik Günlüğü
 
+## [1.11.0] — İlk açılış ve kullanım rehberi
+
+- Yeni profillerde SnowScape karşılama kartı ve isteğe bağlı 19 adımlık uygulamalı rehber gösteriliyor.
+- Rehber gerçek sahne etkileşimleriyle ilerliyor. Kar topu, kar küreme aracı, hediye, süs ve koleksiyon alıştırmaları geçici bir oturumda çalışıyor.
+- Yardım ve Kullanım Rehberi, Sistem ayarlarından yeniden açılabiliyor. Adımlar arasında geçiş yapılabiliyor ve rehber istenildiği zaman kapanabiliyor.
+- Sağ alt kontrol açıklamaları genişletildi. Konum izni normal kullanımda açıkça istendiğinde açılıyor.
+
 ## [1.10.1] — Performans ve düzeltmeler
 
 - Orman katmanlarının boyaması yeniden kullanılıyor. Rüzgâr ve kar yükü görünür hareket oluşturduğunda katman yenileniyor. Ağaç sallamada her çizim güncel kalıyor.

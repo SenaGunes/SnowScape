@@ -20,7 +20,8 @@ import {
 } from 'electron';
 import { pathToFileURL } from 'node:url';
 import type { DisplayMetrics, SnowScapeState, SystemRuntimeState } from '../shared/types';
-import { loadPersistedState, savePersistedState } from './storage';
+import { loadPersistedState, saveGuideStatus, savePersistedState, shouldOfferGuide } from './storage';
+import { isGuideStatus } from '../shared/onboarding';
 import { WeatherService } from './weatherService';
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
@@ -60,6 +61,7 @@ let locating = false;
 let locationRequest: AbortController | undefined;
 let lastCursorX = NaN;
 let lastCursorY = NaN;
+let offerGuide = shouldOfferGuide();
 
 function flushState(): void {
   if (!saveTimer) return;
@@ -397,6 +399,13 @@ try {
     approvedWallpaperPath = cachedState.settings.customWallpaperPath;
     refreshTrayMenu();
     return cachedState;
+  });
+
+  ipcMain.handle('snowscape:guide-offer', () => offerGuide);
+  ipcMain.handle('snowscape:guide-status', (_event, status: unknown) => {
+    if (!isGuideStatus(status)) return false;
+    offerGuide = false;
+    return saveGuideStatus(status);
   });
 
   ipcMain.handle('snowscape:save-state', (_event, nextState: SnowScapeState) => {

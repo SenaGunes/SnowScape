@@ -1,5 +1,35 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.11.0 — İlk açılış ve kullanım rehberi
+
+Windows 10 x64 (19045), Electron 33.4.11 ve 1853 × 1080 yerel çalışma alanı. TypeScript ve üretim derlemesi geçti. Önceki 37 otomatik testin yanı sıra doğru eylemle ilerleme ve beklemeden etkileşimli örnek hediye senaryoları geçti. Toplam 39 test.
+
+| Portable senaryosu | Sonuç |
+| --- | --- |
+| İlk açılış ve bitirme | Karşılama başlığı ve logo yüklendi. 19 adım gerçek uygulama kontrolleriyle, elle ilerletme kullanmadan tamamlandı. Kapatıp açınca karşılama tekrar gelmedi. |
+| Atlama ve yeniden açma | İlk karşılama atlandı. Yeniden başlatmada otomatik açılmadı. Ayarlardan deneme tekrar açıldı. İleri, Geri, Adımı atla ve kapatma işlevleri denendi. Tamamlanma bilgisi daha sonraki bir denemeyi kapatınca korundu. |
+| Eski kayıt ve duraklatılmış sahne | Eski kardan adam, kar rezervi, ayarlar, süs ve koleksiyon tercihi yüklendi. Karşılama açılmadı. Rehber kapandığında kayıt ve önceden duraklatılan Canvas görüntüsü aynı kaldı. |
+| Eğitim örnekleri | Dal ve çatı karı, kar topu büyütme ve silme, birleştirme, kıyafet, hediye, süs ve koleksiyon gerçek işleyicilerle kullanıldı. Hava adımında konum onayı açılmadı. Deneme duraklatması sıfır kare verdi ve pencerenin gerçek duraklatma durumu değişmedi. |
+| Yerleşim | Karşılama 320 × 360, 1366 × 768, 3840 × 2160 ve %125 DPI eşdeğeri görünümde sınırlar içinde kaldı. 320 × 360’ta kar küreme ayar paneli ve rehber kartı çakışmadı. Işık halkasının işaretçi olaylarını yakalamadığı doğrulandı. |
+
+Rehber açıkken yerel Windows işaretçi sorgusu rehber düğmesini ve kontrol çubuğunu SnowScape’e, boş masaüstü alanını alttaki Chrome penceresine, görev çubuğunu Explorer’a yönlendirdi. Paketli uygulamada gerçek hava verisi ve çevrim dışı geri dönüş, beş çözünürlük ile iki DPI emülasyonu, tam ekran duraklatma, tek örnek, eski kayıt ve yedekten kurtarma da geçti. Normal sahne regresyonunda iki bağımsız küreme görevi, kızak ve hediye, 12 süs kutlaması, beş koleksiyon kategorisi, duvar kâğıdı ve kar fiziği aynı akışta doğrulandı.
+
+### Rehber kapalıyken performans
+
+Her iki Portable sürüm aynı Windows oturumunda görünür ve Dengeli profilde ölçüldü. Sabit sahne koşusunda küreme ve canlı dünya kapatıldı, kar ayarları eşitlendi. Değerler dört örneğin medyanı.
+
+| Sabit sahne | v1.10.1 | v1.11.0 |
+| --- | ---: | ---: |
+| FPS | 55,5 | 55,5 |
+| p95 kare aralığı | 26,7 ms | 23,1 ms |
+| CPU | %7,4 | %8,2 |
+| 3D GPU motoru | %41,1 | %39,6 |
+| RAM çalışma kümesi | 373,5 MiB | 369,8 MiB |
+
+Canlı dünyanın açık olduğu koşuda eski ve yeni paket sırasıyla 43,7 ve 39,7 medyan FPS verdi. Ters sıradaki kısa ölçümde 51,3 ve 36,2 FPS görüldü. Küreme ve çevre animasyonlarının zamanlaması farklıydı. Düşük kare hızı örneklerinde Chromium kare bildirimleri Canvas kare hızına yakındı. Canlı sahnedeki farkın kaynağı belirlenmedi ve aynı kare hızının korunduğu doğrulanmadı. Düşük profil paketli arayüz testinde 29,9–30,0 FPS verdi. Ham örnekler ve profiler çıktıları yerel `release/performance/onboarding-*` dosyalarında.
+
+Setup ve Portable Windows x64 dosyaları oluşturuldu. İki NSIS arşivinin bütünlük denetimi sıfır çıkış kodu verdi. 7-Zip iki arşiv için de son veri uyarısı bildirdi. Dağıtılacak Setup sihirbazı açıldı. Bu aşamada tam kurulum ve Windows 11 testi yapılmadı. SHA-256 değerleri `release/SHA256SUMS.txt` dosyasında.
+
 ## 1.10.1 — Performans ve düzeltmeler
 
 Windows 10 Pro x64 (19045), 12 mantıksal işlemci, GeForce GTX 1050 Ti, Electron 33.4.11 ve 1853 × 1080 çalışma alanı. TypeScript denetimi, derleme, 34 motor testi ve 3 hava servisi testi geçti. Önceki 35 senaryoya zemin önbelleği ve yinelenen hava durumu bildirimleri için iki regresyon eklendi.
