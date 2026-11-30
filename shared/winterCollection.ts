@@ -33,6 +33,17 @@ export const getWinterReward = (id?: string | null) => id ? rewardsById.get(id) 
 export const rewardSlot = (item: WinterReward): string =>
   item.category === 2 ? 'animal' : item.category === 1 ? 'village' : item.category === 4 ? 'tree' : item.kind;
 
+export function setSnowmanReward(cosmetics: Record<string, string> | undefined, item: WinterReward, equipped: boolean) {
+  const result = { ...cosmetics };
+  if (!equipped) delete result[item.kind];
+  else {
+    result[item.kind] = item.id;
+    if (item.kind === 'bow') delete result.scarf;
+    if (item.kind === 'scarf') delete result.bow;
+  }
+  return result;
+}
+
 export interface WinterCollection { unlocked: string[]; active: Record<string, string> }
 
 export function sanitizeWinterCollection(raw: Partial<WinterCollection> | undefined): WinterCollection {

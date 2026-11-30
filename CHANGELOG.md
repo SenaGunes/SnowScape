@@ -1,5 +1,13 @@
 # Değişiklik Günlüğü
 
+## [1.9.1] — Aşama 4.1
+
+- Kontrol çubuğu, kar topu düğmesinde kullanılan rezervi ve zemindeki toplanabilir karı ayrı gösteriyor. Dolu rezervin üstüne gelen kar zemine dönüyor. Sığ eğimlerde kar yerinde kalıyor ve doğal yığınlar şeklini daha uzun süre koruyor.
+- Hafif, lapa lapa, rüzgârlı ve yoğun yağış ayrı tane boyutları, yoğunluk, hız ve birikim oranları kullanıyor. Üç katman ve kademeli geçişler korundu.
+- Küreme bıçağı önündeki kar, temizleme izi, kar kristalleri, sıcak ışığın zemine yansıması ve hayvanların temas gölgeleri belirginleştirildi. Ön plandaki kar yüzeyinin çizimi önbelleğe alındı.
+- Kardan adam paneli karakterin konumuna göre yerleşiyor ve kontrol çubuğunun üstünde kalıyor. Kıyafetler, renkler, desenler ve aksesuarlar ayrı kategorilerde. Önizlemeler gerçek karakterin kar topu oranlarını kullanıyor.
+- Koleksiyon kartları sahnedeki çizimlerle eşleşen önizlemeler, pastel nadirlik renkleri ve ilerleme göstergesi içeriyor. Meydan çamı ve süslerin boyutları, dal kimlikleri ve kayıt düzeni korundu.
+
 ## [1.9.0] — Aşama 4
 
 - Sistem ayarlarında Düşük, Dengeli ve Yüksek performans profilleri eklendi. Eski kare hızı ve düşük güç tercihleri uygun profile eşleniyor.

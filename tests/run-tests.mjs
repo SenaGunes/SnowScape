@@ -11,6 +11,42 @@ import { ORNAMENT_COUNT, placeOrnament, sanitizeOrnaments, unlockOrnament } from
 import { rollWinterReward, sanitizeWinterCollection, sanitizeSnowmanRewards, WINTER_REWARDS, REWARD_WEIGHTS } from '../shared/winterCollection.ts';
 import { planSleighFlight } from '../shared/sleighRoutes.ts';
 import { PERFORMANCE_PROFILES, resolvePerformanceProfile } from '../shared/performance.ts';
+import { ballSnowMass, SNOW_PER_RESERVE, splitSnowCredit } from '../shared/snowMass.ts';
+
+test('Usable ground excludes packed base and queued overflow, while reserve and balls use the same conversion', () => {
+  const snow = new SnowEngine(650, 480);
+  assert.equal(ballSnowMass(20), 3 * SNOW_PER_RESERVE);
+  const initial = snow.getUsableSnowMass();
+  const scoop = snow.scoopSnow(213, 22, 6, 8, undefined, ballSnowMass(17));
+  assert.ok(scoop > 0 && Math.abs(initial - snow.getUsableSnowMass() - scoop) < 1e-8);
+  const { balance, overflow } = splitSnowCredit(98, 53, 100);
+  assert.equal(balance, 100);
+  assert.equal(overflow, 33);
+  const before = snow.getSnowMass();
+  snow.receiveSnow(5, 22, overflow);
+  assert.ok(snow.getUsableSnowMass() < snow.getSnowMass());
+  assert.ok(Math.abs(snow.getSnowMass() - before - overflow) < 1e-8);
+});
+
+test('All four weather modes separate flake count, size, speed and signed wind without dropping a depth layer', async () => {
+  const { WeatherSystem } = await import('../src/engine/WeatherSystem.ts');
+  const profiles = {};
+  for (const mode of ['light', 'flurries', 'windy', 'heavy']) {
+    const weather = new WeatherSystem();
+    const terrain = new SnowEngine(960, 640);
+    let result;
+    for (let i = 0; i < 450; i++) {
+      result = weather.update(.05, mode);
+      terrain.update(.05, 70, 38, false, result);
+    }
+    profiles[mode] = { ...result, mass: terrain.getUsableSnowMass(), particles: terrain.flakes.length };
+    assert.equal(new Set(terrain.flakes.map(({ depth }) => depth)).size, 3);
+  }
+  assert.ok(profiles.light.particles < profiles.flurries.particles && profiles.flurries.particles < profiles.heavy.particles);
+  assert.ok(profiles.light.size < profiles.windy.size && profiles.flurries.size > profiles.heavy.size);
+  assert.ok(profiles.flurries.speed < profiles.heavy.speed && profiles.windy.wind > 2 * profiles.flurries.wind);
+  assert.ok(profiles.heavy.mass > profiles.flurries.mass && profiles.flurries.mass > profiles.light.mass);
+});
 
 test('Legacy performance settings resolve to the new profiles without changing snowfall mass', () => {
   assert.equal(resolvePerformanceProfile({ targetFps: 30 }), 'low');

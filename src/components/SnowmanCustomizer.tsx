@@ -1,5 +1,5 @@
 import { GIFT_REWARDS, type GiftReward } from '../../shared/giftRewards';
-import { WINTER_REWARDS, type WinterReward } from '../../shared/winterCollection';
+import { WINTER_REWARDS, setSnowmanReward, type WinterReward } from '../../shared/winterCollection';
 import React from 'react';
 import type {
   AccessoryType,
@@ -15,7 +15,7 @@ import { SnowmanSystem } from '../engine/SnowmanRenderer';
 
 const previewRenderer = new SnowmanSystem();
 
-function CharacterPreview({ snowman, theme }: Pick<SnowmanCustomizerProps, 'snowman' | 'theme'>) {
+export function CharacterPreview({ snowman, theme }: Pick<SnowmanCustomizerProps, 'snowman' | 'theme'>) {
   const canvas = React.useRef<HTMLCanvasElement>(null);
   React.useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
@@ -35,6 +35,7 @@ interface SnowmanCustomizerProps {
   onEquipReward: (item: WinterReward) => void;
   anchorX: number;
   anchorY: number;
+  anchorRadius: number;
   screenWidth: number;
   screenHeight: number;
   theme: ThemePalette;
@@ -78,6 +79,11 @@ const ACCESSORY_OPTIONS: { value: AccessoryType; label: string }[] = [
   { value: 'gift', label: 'Hediye' }
 ];
 
+const GROUPS = ['Yüz ve şapka', 'Kıyafet', 'Renk ve desen', 'Aksesuar'] as const;
+const REWARD_GROUP: Partial<Record<WinterReward['kind'], number>> = {
+  hat: 0, face: 0, bow: 1, scarf: 1, pattern: 2, earmuffs: 3, glasses: 3
+};
+
 export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
   snowman,
   giftRewards,
@@ -85,6 +91,7 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
   onEquipReward,
   anchorX,
   anchorY,
+  anchorRadius,
   screenWidth,
   screenHeight,
   theme,
@@ -92,10 +99,17 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
   onDelete,
   onClose
 }) => {
-  const panelW = Math.min(308, screenWidth - 28);
-  const panelH = Math.min(490, screenHeight - 36);
-  const left = Math.max(14, Math.min(screenWidth - panelW - 14, anchorX + 58 > screenWidth - panelW ? anchorX - panelW - 58 : anchorX + 58));
-  const top = Math.max(14, Math.min(screenHeight - panelH - 18, anchorY - panelH * 0.65));
+  const [group, setGroup] = React.useState(0);
+  const panelW = Math.min(308, screenWidth - 24);
+  const panelH = Math.max(1, Math.min(490, screenHeight - 82));
+  const gap = anchorRadius + 14;
+  const rightRoom = screenWidth - 12 - anchorX - gap;
+  const leftRoom = anchorX - gap - 12;
+  const side = rightRoom >= panelW && rightRoom >= leftRoom ? 'right' : leftRoom >= panelW ? 'left' : 'above';
+  const preferredX = side === 'right' ? anchorX + gap : side === 'left' ? anchorX - gap - panelW : anchorX - panelW / 2;
+  const left = Math.max(12, Math.min(screenWidth - panelW - 12, preferredX));
+  const preferredY = side === 'above' ? anchorY - gap - panelH : anchorY - panelH * .55;
+  const top = Math.max(12, Math.min(screenHeight - panelH - 70, preferredY));
 
   const c = snowman.customization;
   const base = (patch: Partial<SnowmanCustomization>, slots: string[]) => {
@@ -107,6 +121,7 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
   const hats = [...HAT_OPTIONS];
   const outfits = [...OUTFIT_OPTIONS];
   const accessories = [...ACCESSORY_OPTIONS];
+  const styles = WINTER_REWARDS.filter((item) => REWARD_GROUP[item.kind] === group && winterRewards.includes(item.id));
   for (const reward of giftRewards) {
     const label = GIFT_REWARDS[reward].label;
     if (reward === 'frost-cap') hats.push({ value: reward, label });
@@ -123,6 +138,7 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
   return (
     <div
       className="interactive-ui glass-panel customizer-popover"
+      data-placement={side}
       style={{
         width: panelW,
         left,
@@ -162,6 +178,11 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
         onChange={(e) => onUpdate(snowman.id, { customization: { name: e.target.value } })}
       />
 
+      <nav className="winter-tabs customizer-tabs" aria-label="Kişiselleştirme kategorileri">
+        {GROUPS.map((label, index) => <button key={label} type="button" className="chip-btn"
+          aria-pressed={index === group} onClick={() => setGroup(index)}>{label}</button>)}
+      </nav>
+      {group === 0 && <>
       <div className="section-label" style={{ color: theme.uiMuted }}>
         Şapka
       </div>
@@ -200,10 +221,12 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
         ))}
       </div>
 
+      </>}
+      {group === 1 && <>
       <div className="section-label" style={{ color: theme.uiMuted }}>
-        Kıyafet ve Renk
+        Kıyafet
       </div>
-      <div className="character-grid" role="group" aria-label="Kıyafet ve Renk">
+      <div className="character-grid" role="group" aria-label="Kıyafet">
         {outfits.map((opt) => (
           <button
             key={opt.value}
@@ -219,7 +242,11 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
         ))}
       </div>
 
+      </>}
+      {group === 2 && <>
       <div className="winter-color-row">
+        <label>Kıyafet rengi <input type="color" value={c.outfitColor}
+          onChange={(e) => onUpdate(snowman.id, { customization: { outfitColor: e.target.value } })} /></label>
         <label>Düğme rengi <input type="color" value={c.buttonColor ?? '#6B6378'}
           onChange={(e) => onUpdate(snowman.id, { customization: { buttonColor: e.target.value } })} /></label>
         <label>Aksesuar rengi <input type="color" value={c.accessoryColor ?? c.outfitColor}
@@ -240,6 +267,8 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
         ))}
       </div>
 
+      </>}
+      {group === 3 && <>
       <div className="section-label" style={{ color: theme.uiMuted }}>
         Aksesuar
       </div>
@@ -258,15 +287,16 @@ export const SnowmanCustomizer: React.FC<SnowmanCustomizerProps> = ({
           </button>
         ))}
       </div>
+      </>}
 
-      {winterRewards.length > 0 && <>
+      {styles.length > 0 && <>
         <div className="section-label">Koleksiyon stilleri</div>
         <div className="character-grid">
-          {WINTER_REWARDS.filter((item) => item.category === 0 && winterRewards.includes(item.id)).map((item) =>
+          {styles.map((item) =>
             <button type="button" key={item.id} className="chip-btn" aria-pressed={c.cosmetics?.[item.kind] === item.id}
               onClick={() => onEquipReward(item)}>
               <CharacterPreview snowman={{ ...snowman, customization: {
-                ...c, cosmetics: { ...c.cosmetics, ...(item.kind === 'scarf' ? { bow: '' } : {}), [item.kind]: item.id }
+                ...c, cosmetics: setSnowmanReward(c.cosmetics, item, true)
               } }} theme={theme} />
               {item.label}
             </button>)}

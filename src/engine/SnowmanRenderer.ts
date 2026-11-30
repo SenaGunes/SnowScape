@@ -207,9 +207,18 @@ export class SnowmanSystem {
   }
 
   public drawPreview(ctx: CanvasRenderingContext2D, snowman: SnowmanData, theme: ThemePalette): void {
-    const sample = { ...snowman, id: 'preview', radii: [18, 13], scale: 1,
+    const sample = { ...snowman, id: 'preview',
       customization: { ...snowman.customization, name: '' } };
-    this.drawSnowman(ctx, sample, false, false, { centerX: 36, baseY: 66 }, theme, 0);
+    const tiers = snowmanCircles(sample, 0, 0);
+    const head = tiers[tiers.length - 1];
+    const broadest = Math.max(...tiers.map(({ radius }) => radius));
+    const fit = Math.min(1.4, 35 / (broadest * 1.75 + sample.scale * 15),
+      62 / (-head.y + head.radius * 2.2), 16 / Math.max(1, tiers[0].radius * .23));
+    ctx.save();
+    ctx.translate(36, 66);
+    ctx.scale(fit, fit);
+    this.drawSnowman(ctx, sample, false, false, { centerX: 0, baseY: 0 }, theme, 0);
+    ctx.restore();
   }
 
   private drawSnowman(

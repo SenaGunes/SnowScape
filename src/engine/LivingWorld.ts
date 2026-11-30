@@ -76,6 +76,22 @@ export class LivingWorld {
   private lastRoute = -1;
   private animalId?: string;
 
+  public drawRewardPreview(ctx: CanvasRenderingContext2D, reward: WinterReward): void {
+    const kind = reward.kind;
+    ctx.save();
+    ctx.translate(36, 53);
+    if (kind === 'bird') {
+      ctx.scale(3.1, 3.1);
+      this.drawBird(ctx, { x: 0, y: -4, fromX: 0, fromY: 0, targetX: 0, targetY: 0, flight: 1, age: 1, rest: 1,
+        dir: 1, color: reward.color });
+    } else if (kind === 'penguin' || kind === 'rabbit' || kind === 'fox' || kind === 'fawn') {
+      ctx.scale(1.55, 1.55);
+      this.drawCritter(ctx, { id: 'preview', x: 0, kind: kind === 'rabbit' ? 'bunny' : kind, dir: 1,
+        color: reward.color, speed: 0, phase: 0, gait: 0, age: 1, pauseTimer: 0 }, 0, { getSurfaceY: () => 0 });
+    }
+    ctx.restore();
+  }
+
   public update(
     dt: number,
     enabled: boolean,
@@ -617,7 +633,7 @@ export class LivingWorld {
     ctx: CanvasRenderingContext2D,
     c: Critter,
     screenHeight: number,
-    snowEngine: SnowEngine
+    snowEngine: Pick<SnowEngine, 'getSurfaceY'>
   ): void {
     const groundY = snowEngine.getSurfaceY(c.x, screenHeight);
     const step = Math.sin(c.phase) * c.gait;
@@ -626,7 +642,8 @@ export class LivingWorld {
     const blink = c.age % (c.kind === 'cat' ? 4.2 : 5.1) < .14;
     ctx.save();
     ctx.translate(c.x, groundY + 1);
-    groundShadow(ctx, 17, 0.24 - hop * 0.02);
+    groundShadow(ctx, 17, .29 - hop * .026);
+    if (hop < 1.2) groundShadow(ctx, c.kind === 'deer' || c.kind === 'fawn' ? 13 : 8, .16);
     ctx.scale(c.dir, 1);
     if (c.kind === 'fawn') ctx.scale(.78, .78);
     ctx.translate(0, -hop);

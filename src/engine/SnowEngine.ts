@@ -14,6 +14,7 @@ interface Snowflake {
 const BUCKET_PX = 4;
 const BASE_SNOW_FLOOR = 18;
 const MAX_SNOW_HEIGHT = 78;
+const SCOOP_FLOOR = 8;
 // Horizontal alignment with groves, house fronts, path verges and open ground.
 const DRIFT_SITES = [[.084, .031, .42], [.173, .025, .59], [.255, .030, .35], [.335, .035, .46],
   [.420, .043, .39], [.515, .034, .45], [.638, .039, .48], [.764, .026, .56], [.829, .022, .44],
@@ -33,6 +34,7 @@ function snowDrift(x: number, spacing: number, seed: number): number {
 export class SnowEngine {
   private weather = { count: 1, size: 1, speed: 1, wind: 1, accumulation: 1 };
   private population = 80;
+  private windLean = 0;
   private lamps: readonly { x: number; y: number }[] = [];
   private flakes: Snowflake[] = [];
   private heightMap: Float64Array = new Float64Array(0);
@@ -41,6 +43,7 @@ export class SnowEngine {
   private width = 1280;
   private height = 720;
   private bankPaint?: { theme: ThemePalette; height: number; pixelHeight: number; gradient: CanvasGradient };
+  private bankLayer?: { canvas: HTMLCanvasElement; width: number; height: number; ratio: number; theme: ThemePalette; paintedAt: number };
 
   constructor(width: number, height: number) {
     this.resize(width, height);
@@ -58,7 +61,7 @@ export class SnowEngine {
         let shelter = .11 + snowDrift(x, 75, 23) * .22 + snowDrift(x, 165, 13) * .35;
         for (const [center, width, strength] of DRIFT_SITES) {
           const influence = Math.max(0, 1 - Math.abs(at - center) / width);
-          shelter += influence * influence * strength;
+          shelter += influence ** 1.6 * strength;
         }
         return Math.min(1, shelter);
       });
@@ -114,7 +117,11 @@ export class SnowEngine {
   }
 
   public getSnowMass(): number {
-    return this.heightMap.reduce((sum, depth) => sum + Math.max(0, depth - 8), this.pendingSnow);
+    return this.getUsableSnowMass() + this.pendingSnow;
+  }
+
+  public getUsableSnowMass(): number {
+    return this.heightMap.reduce((sum, depth) => sum + Math.max(0, depth - SCOOP_FLOOR), 0);
   }
 
   public averageDepth(start: number, end: number, eligible: (x: number) => boolean): number {
@@ -227,6 +234,7 @@ export class SnowEngine {
     }
 
     const windPxPerSec = windStrength * 1.45 * weather.wind;
+    this.windLean = Math.max(-.68, Math.min(.68, -windPxPerSec / 150));
     for (let i = 0; i < this.flakes.length; i++) {
       const f = this.flakes[i];
       f.driftPhase += dt * (1.1 + f.depth * 0.35);
@@ -262,11 +270,11 @@ export class SnowEngine {
         const lee = this.shelter[Math.max(0, Math.min(len - 1, i - shift))];
         const depth = this.heightMap[i];
         // Exposed stretches compact earlier. Deposited piles still use the hard 78 px ceiling.
-        const capacity = 43 + this.shelter[i] * 15 + lee * 13;
+        const capacity = 35 + this.shelter[i] * 21 + lee * 19;
         const available = capacity - depth;
         if (available > 0) {
           const settling = Math.min(1, available / 13);
-          this.heightMap[i] = depth + Math.min(available, snowfall * (.48 + lee * 1.35) * settling);
+          this.heightMap[i] = depth + Math.min(available, snowfall * (.40 + lee * 1.58) * settling);
         }
       }
     }
@@ -279,17 +287,17 @@ export class SnowEngine {
         this.pendingSnow -= restored;
       }
     }
-    const firstFlux = (this.heightMap[1] - this.heightMap[0]) * diffusion;
-    let previous = this.heightMap[0];
-    for (let i = 1; i < len - 1; i++) {
-      const current = this.heightMap[i];
-      this.heightMap[i] = current + (previous + this.heightMap[i + 1] - current * 2) * diffusion;
-      previous = current;
+    // Compacted snow holds shallow slopes. Paired flux moves only the excess,
+    // so the banks keep their shape without gaining or losing mass.
+    let incoming = 0;
+    for (let i = 0; i < len - 1; i++) {
+      const slope = this.heightMap[i + 1] - this.heightMap[i];
+      const outgoing = slope > .16 ? (slope - .16) * diffusion
+        : slope < -.16 ? (slope + .16) * diffusion : 0;
+      this.heightMap[i] += outgoing - incoming;
+      incoming = outgoing;
     }
-    if (len > 1) {
-      this.heightMap[0] += firstFlux;
-      this.heightMap[len - 1] += (previous - this.heightMap[len - 1]) * diffusion;
-    }
+    this.heightMap[len - 1] -= incoming;
   }
 
   public drawFlakes(ctx: CanvasRenderingContext2D, theme: ThemePalette, layer: 0 | 1 | 2, halo = true): void {
@@ -308,7 +316,7 @@ export class SnowEngine {
       ctx.globalAlpha = flake.alpha;
       ctx.beginPath();
       ctx.ellipse(flake.x, flake.y, r * (0.67 + Math.sin(flake.driftPhase) * 0.13),
-        r, -0.3 + Math.sin(flake.driftPhase * 0.6) * 0.25, 0, Math.PI * 2);
+        r, this.windLean + Math.sin(flake.driftPhase * 0.6) * 0.25, 0, Math.PI * 2);
       ctx.fill();
       if (layer === 2 && halo) {
         ctx.globalAlpha = flake.alpha * .10;
@@ -321,6 +329,35 @@ export class SnowEngine {
   }
 
   public draw(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    theme: ThemePalette,
+    time: number
+  ): void {
+    // The physical surface still updates every tick. Repaint only its shallow
+    // foreground strip at up to 30 Hz and reuse it for intervening frames.
+    const top = Math.max(0, height - MAX_SNOW_HEIGHT - 3);
+    const ratio = ctx.canvas.width / width;
+    let layer = this.bankLayer;
+    if (!layer || layer.width !== width || layer.height !== height || layer.ratio !== ratio || layer.theme !== theme) {
+      const canvas = layer?.canvas ?? ctx.canvas.ownerDocument.createElement('canvas');
+      canvas.width = ctx.canvas.width;
+      canvas.height = Math.ceil((height - top) * ratio);
+      layer = this.bankLayer = { canvas, width, height, ratio, theme, paintedAt: -Infinity };
+      this.bankPaint = undefined;
+    }
+    if (time - layer.paintedAt >= 1 / 30 - .002) {
+      const paint = layer.canvas.getContext('2d')!;
+      paint.setTransform(ratio, 0, 0, ratio, 0, -top * ratio);
+      paint.clearRect(0, top, width, layer.canvas.height / ratio);
+      this.paintBank(paint, width, height, theme);
+      layer.paintedAt = time;
+    }
+    ctx.drawImage(layer.canvas, 0, top, width, layer.canvas.height / ratio);
+  }
+
+  private paintBank(
     ctx: CanvasRenderingContext2D,
     width: number,
     height: number,
@@ -353,9 +390,9 @@ export class SnowEngine {
     const pixelHeight = ctx.canvas.height;
     if (this.bankPaint?.theme !== theme || this.bankPaint.height !== height || this.bankPaint.pixelHeight !== pixelHeight) {
       const gradient = ctx.createLinearGradient(0, height - MAX_SNOW_HEIGHT, 0, height);
-      gradient.addColorStop(0, theme.snowHighlight);
-      gradient.addColorStop(0.47, theme.snowFill);
-      gradient.addColorStop(0.76, theme.snowFill);
+      gradient.addColorStop(0, '#F9FCFA');
+      gradient.addColorStop(.39, theme.snowHighlight);
+      gradient.addColorStop(.7, theme.snowFill);
       gradient.addColorStop(1, theme.snowShadow);
       this.bankPaint = { theme, height, pixelHeight, gradient };
     }
@@ -371,20 +408,35 @@ export class SnowEngine {
       for (let i = 4; i < len - 4; i += 4) {
         const depth = this.heightMap[i];
         const slope = this.heightMap[i + 4] - this.heightMap[i - 4];
-        if (depth < 29 || (lit ? slope < .65 : slope > -.65)) continue;
+        if (depth < 28 || (lit ? slope < .68 : slope > -.68)) continue;
         const x = i * BUCKET_PX;
         const y = height - depth;
-        const rise = Math.min(11, (depth - 25) * .25);
-        ctx.moveTo(x - 13, y + 4);
-        ctx.quadraticCurveTo(x, y + 2, x + 18, y + 6 + Math.abs(slope) * .24);
-        ctx.quadraticCurveTo(x + 4, y + 7 + rise, x - 13, y + 4);
+        const rise = Math.min(14, (depth - 25) * .29);
+        const span = 11 + (i % 15) * .55;
+        ctx.moveTo(x - span, y + 4.5);
+        ctx.quadraticCurveTo(x - 1, y + 2, x + span * 1.3, y + 6 + Math.abs(slope) * .28);
+        ctx.quadraticCurveTo(x + 2, y + 8 + rise, x - span, y + 4.5);
       }
       ctx.fill();
     };
-    ctx.fillStyle = 'rgba(121,156,175,.16)';
+    ctx.fillStyle = 'rgba(120,158,183,.21)';
     relief(false);
     ctx.fillStyle = 'rgba(255,253,248,.43)';
     relief(true);
+    ctx.fillStyle = 'rgba(249,253,255,.61)';
+    ctx.beginPath();
+    for (let i = 5; i < len - 3; i += 6 + i % 7) {
+      const depth = this.heightMap[i];
+      if (depth < 34) continue;
+      const x = i * BUCKET_PX, y = height - depth + 5 + i % 11;
+      const r = .6 + (i % 5) * .25;
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r * .65, y);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r * .65, y);
+      ctx.closePath();
+    }
+    ctx.fill();
     ctx.restore();
 
     // Soft pastel rim line on top of snowbank

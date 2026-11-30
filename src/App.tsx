@@ -1,9 +1,9 @@
 import { WeatherSystem } from './engine/WeatherSystem';
 import { PERFORMANCE_PROFILES, resolvePerformanceProfile } from '../shared/performance';
-import { ballSnowMass, SNOW_PER_RESERVE } from '../shared/snowMass';
+import { ballSnowMass, SNOW_PER_RESERVE, splitSnowCredit } from '../shared/snowMass';
 import { GIFT_REWARDS } from '../shared/giftRewards';
 import { ORNAMENT_COUNT, ORNAMENT_LABELS, placeOrnament, unlockOrnament } from '../shared/ornaments';
-import { getWinterReward, RARITIES, rewardSlot, rollWinterReward, type WinterReward } from '../shared/winterCollection';
+import { getWinterReward, RARITIES, rewardSlot, rollWinterReward, setSnowmanReward, type WinterReward } from '../shared/winterCollection';
 import { placeSnowman, snowmanCircles } from './engine/snowmanGeometry';
 import type { WinterTree } from './engine/TreeSnow';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -51,6 +51,7 @@ export const App: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [state, setState] = useState<SnowScapeState>(DEFAULT_STATE);
+  const [groundSnow, setGroundSnow] = useState(0);
   const [runtime, setRuntime] = useState<SystemRuntimeState>({ paused: false, hidden: false });
   const stopped = runtime.paused || runtime.hidden || runtime.systemPaused === true;
   const [selectedSnowmanId, setSelectedSnowmanId] = useState<string | null>(null);
@@ -137,16 +138,14 @@ export const App: React.FC = () => {
       const toggle = (selections: Record<string, string>, slot: string) => {
         const next = { ...selections };
         if (next[slot] === item.id) delete next[slot];
-        else {
-          next[slot] = item.id;
-          if (slot === 'scarf') delete next.bow;
-          if (slot === 'bow') delete next.scarf;
-        }
+        else next[slot] = item.id;
         return next;
       };
       const next = item.category === 0 ? {
         ...prev, snowmen: prev.snowmen.map((sm) => sm.id === snowmanId ? {
-          ...sm, customization: { ...sm.customization, cosmetics: toggle(sm.customization.cosmetics ?? {}, item.kind) }
+          ...sm, customization: { ...sm.customization, cosmetics: setSnowmanReward(
+            sm.customization.cosmetics, item, sm.customization.cosmetics?.[item.kind] !== item.id
+          ) }
         } : sm)
       } : {
         ...prev, winterCollection: { ...prev.winterCollection, active: toggle(prev.winterCollection.active, rewardSlot(item)) }
@@ -192,13 +191,12 @@ export const App: React.FC = () => {
       const viewport = viewportRef.current;
       const spawnX = x ?? viewport.width * (0.35 + Math.random() * 0.3);
       const spawnY = y ?? Math.max(80, snow.getSurfaceY(spawnX, viewport.height) - 90);
+      const next = { ...cur, snowReserve: cur.snowReserve - 3 };
+      stateRef.current = next;
+      setState(next);
+      scheduleSave(next);
       physics.spawnBall(spawnX, spawnY, 20, (Math.random() - 0.5) * 2.5, 0);
       soundRef.current?.playSnowPop();
-      setState((prev) => {
-        const next = { ...prev, snowReserve: Math.max(0, prev.snowReserve - 3) };
-        scheduleSave(next);
-        return next;
-      });
     },
     [scheduleSave, showToast]
   );
@@ -289,6 +287,7 @@ export const App: React.FC = () => {
     let rafId = 0;
     let lastFrameTime = performance.now();
     let lastTickTime = performance.now();
+    let nextGroundSample = 0;
 
     const frame = (now: number) => {
       rafId = window.requestAnimationFrame(frame);
@@ -362,14 +361,17 @@ export const App: React.FC = () => {
         return !obstacles.some(({ left, right }) => x >= left && x <= right);
       };
       plows.update(dt, width, height, snow, particles, (collected) => { reserveMass += collected; }, canMoveSnow);
-      if (reserveMass > 0 && curState.snowReserve < MAX_SNOW_RESERVE) {
-        setState((prev) => {
-          const snowReserve = Math.min(MAX_SNOW_RESERVE, prev.snowReserve + reserveMass / SNOW_PER_RESERVE);
-          if (snowReserve === prev.snowReserve) return prev;
-          const next = { ...prev, snowReserve };
-          scheduleSave(next);
-          return next;
-        });
+      if (reserveMass > 0) {
+        const { balance, overflow } = splitSnowCredit(curState.snowReserve, reserveMass, MAX_SNOW_RESERVE);
+        if (overflow > 0) snow.receiveSnow(width / 2, 30, overflow);
+        if (balance !== curState.snowReserve) {
+          const credited = balance - curState.snowReserve;
+          setState((prev) => {
+            const next = { ...prev, snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + credited) };
+            scheduleSave(next);
+            return next;
+          });
+        }
       }
 
       if (balls.length) physics.syncSnowmen(curState.snowmen.map((snowman) => {
@@ -414,6 +416,10 @@ export const App: React.FC = () => {
         soundRef.current?.updateActivity(rolling, plows.getPlows().some((plow) => plow.mode === 'clear'), dt, settings.windStrength);
       }
       particles.update(dt, curState.settings.windStrength);
+      if (now >= nextGroundSample) {
+        nextGroundSample = now + 900;
+        setGroundSnow(Math.floor(snow.getUsableSnowMass() / SNOW_PER_RESERVE));
+      }
 
       const dragged = physics.getDraggedBall();
       stackPreviewRef.current = dragged
@@ -444,7 +450,7 @@ export const App: React.FC = () => {
         getWinterReward(active.village), getWinterReward(active.tree));
       snow.drawFlakes(ctx, theme, 1);
       if (low) snow.drawFlakes(ctx, theme, 2, false);
-      snow.draw(ctx, width, height, theme);
+      snow.draw(ctx, width, height, theme, timeSec);
       plows.draw(ctx, height, snow, theme, timeSec, getWinterReward(active.paint), getWinterReward(active.cabin), getWinterReward(active.trim));
       snowmenSys.drawAll(
         ctx,
@@ -629,12 +635,14 @@ export const App: React.FC = () => {
           gift.reveal = collectible?.label ?? rewards[0];
         }
         showToast((rewards.join(' · ') || 'Hediye açıldı') + ` · +${snowBonus} kar`);
+        const credit = splitSnowCredit(prev.snowReserve, snowBonus * SNOW_PER_RESERVE, MAX_SNOW_RESERVE);
+        if (credit.overflow > 0) snow.receiveSnow(x, 23, credit.overflow);
         const next = {
           ...prev,
           ornaments: ornament === undefined ? prev.ornaments : { ...prev.ornaments, unlocked: [...prev.ornaments.unlocked, ornament] },
           winterCollection: collectible ? { ...prev.winterCollection, unlocked: [...prev.winterCollection.unlocked, collectible.id] } : prev.winterCollection,
           giftRewards: opened.reward ? [...prev.giftRewards, opened.reward] : prev.giftRewards,
-          snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + snowBonus)
+          snowReserve: credit.balance
         };
         stateRef.current = next;
         setState(next);
@@ -700,16 +708,16 @@ export const App: React.FC = () => {
         setSelectedSnowmanId(null);
         if (physics.getBalls().length >= 14) return;
         const mass = ballSnowMass(17);
-        const reserve = stateRef.current.snowReserve;
+        const previous = stateRef.current;
+        const reserve = previous.snowReserve;
         const scooped = snow.scoopSnow(x, 22, 6, 8, undefined, mass, Math.max(0, mass - reserve * SNOW_PER_RESERVE));
         const required = Math.max(0, mass - scooped) / SNOW_PER_RESERVE;
         if (required <= reserve + 1e-9) {
           if (required > 0) {
-            setState((prev) => {
-              const next = { ...prev, snowReserve: Math.max(0, prev.snowReserve - required) };
-              scheduleSave(next);
-              return next;
-            });
+            const next = { ...previous, snowReserve: Math.max(0, reserve - required) };
+            stateRef.current = next;
+            setState(next);
+            scheduleSave(next);
           }
           const newBall = physics.spawnBall(x, Math.min(y, surfaceY - 16), 17);
           physics.startDrag(newBall, x, y);
@@ -870,10 +878,14 @@ export const App: React.FC = () => {
 
   const handleDeleteSnowman = useCallback(
     (id: string) => {
-      const target = stateRef.current.snowmen.find((s) => s.id === id);
+      const { snowmen, snowReserve } = stateRef.current;
+      const target = snowmen.find((s) => s.id === id);
       if (!target) return;
+      const mass = target.snowMass ?? target.radii.reduce((total, radius) => total + ballSnowMass(radius), 0);
+      const credit = splitSnowCredit(snowReserve, mass, MAX_SNOW_RESERVE);
+      const x = target.xRatio * viewport.width;
+      if (credit.overflow > 0) snowRef.current?.receiveSnow(x, 23, credit.overflow);
       if (snowRef.current && particlesRef.current) {
-        const x = target.xRatio * viewport.width;
         const y = snowRef.current.getSurfaceY(x, viewport.height) - 24;
         particlesRef.current.emit('snow-puff', x, y, 16, ['#FFFFFF', '#E6F2FC']);
         soundRef.current?.playSnowPop();
@@ -883,7 +895,7 @@ export const App: React.FC = () => {
         const next = {
           ...prev,
           snowmen: prev.snowmen.filter((s) => s.id !== id),
-          snowReserve: Math.min(MAX_SNOW_RESERVE, prev.snowReserve + (target.snowMass ?? target.radii.reduce((mass, radius) => mass + ballSnowMass(radius), 0)) / SNOW_PER_RESERVE)
+          snowReserve: credit.balance
         };
         scheduleSave(next);
         return next;
@@ -962,7 +974,7 @@ export const App: React.FC = () => {
         }}>Kar topunu sil</button>
         <button className="icon-close-btn" aria-label="İptal" onClick={() => setBallMenu(null)}>×</button>
       </div>}
-      {rewardsOpen && <WinterCollection state={state} onEquip={equipReward} onClose={() => setRewardsOpen(false)} />}
+      {rewardsOpen && <WinterCollection state={state} theme={theme} onEquip={equipReward} onClose={() => setRewardsOpen(false)} />}
       {collectionOpen && <OrnamentCollection collection={state.ornaments} selected={ornamentRef.current}
         onSelect={setSelectedOrnament}
         onDrag={(item) => {
@@ -992,6 +1004,7 @@ export const App: React.FC = () => {
           onEquipReward={(item) => equipReward(item, selectedSnowman.id)}
           anchorX={selectedBounds.centerX}
           anchorY={selectedBounds.headCenterY}
+          anchorRadius={selectedBounds.maxRadius}
           screenWidth={viewport.width}
           screenHeight={viewport.height}
           theme={theme}
@@ -1019,6 +1032,7 @@ export const App: React.FC = () => {
       <FloatingDock
         theme={theme}
         snowReserve={Math.floor(state.snowReserve)}
+        groundSnow={groundSnow}
         runtime={runtime}
         settingsOpen={settingsOpen}
         treeOpen={collectionOpen}

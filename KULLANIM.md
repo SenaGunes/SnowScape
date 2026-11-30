@@ -1,9 +1,9 @@
-# SnowScape v1.9.0 kullanım kılavuzu
+# SnowScape v1.9.1 kullanım kılavuzu
 
 ## Başlatma
 
-- **Kurulumlu sürüm** için `SnowScape-Setup-1.9.0-x64.exe` dosyasını açıp sihirbazı izleyin.
-- **Portable sürüm** için `SnowScape-Portable-1.9.0-x64.exe` dosyasını doğrudan açın. Bu sürüm de kayıtları Windows kullanıcı profilinde saklar.
+- **Kurulumlu sürüm** için `SnowScape-Setup-1.9.1-x64.exe` dosyasını açıp sihirbazı izleyin.
+- **Portable sürüm** için `SnowScape-Portable-1.9.1-x64.exe` dosyasını doğrudan açın. Bu sürüm de kayıtları Windows kullanıcı profilinde saklar.
 - Dosya özetini denetlemek için PowerShell’de `Get-FileHash -Algorithm SHA256 <dosya>` komutunu kullanın. Sonucu `SHA256SUMS.txt` ile karşılaştırın.
 
 ## Masaüstünde oynama
@@ -14,6 +14,8 @@
 4. **Ayarlar → Sistem** bölümünden performans profilini seçin. Tam ekran oyun veya video sırasında sahneyi otomatik duraklatmak için ilgili seçeneği açın.
 
 **Duraklat** sahneyi dondurur. **Gizle** katmanı kaldırır. Görev çubuğundaki SnowScape tepsi simgesinden tekrar gösterebilir veya **Çıkış** ile uygulamayı kapatabilirsiniz.
+
+Sağ alttaki kar tanesi rezervi, **Zemin** sayacı ise kar örtüsünden toplanabilen miktarı gösterir. Dar görünümde iki değer rezervin üzerine gelince görünür.
 
 ## Kayıtlar
 

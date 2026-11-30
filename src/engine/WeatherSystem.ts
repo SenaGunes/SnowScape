@@ -2,10 +2,10 @@ import type { WeatherMode } from '../../shared/weather.ts';
 
 const MODES = ['light', 'flurries', 'windy', 'heavy'] as const;
 const PROFILES = {
-  light: { count: .52, size: .78, speed: .71, wind: .45, accumulation: .46 },
-  flurries: { count: .92, size: 1.36, speed: .80, wind: .62, accumulation: 1.05 },
-  windy: { count: .92, size: .91, speed: 1.03, wind: 2.15, accumulation: 1.08 },
-  heavy: { count: 1.46, size: 1.08, speed: 1.30, wind: 1.20, accumulation: 2.20 }
+  light: { count: .38, size: .68, speed: .62, wind: .42, accumulation: .42 },
+  flurries: { count: .88, size: 1.48, speed: .76, wind: .58, accumulation: 1.00 },
+  windy: { count: .91, size: .89, speed: 1.03, wind: 2.28, accumulation: 1.08 },
+  heavy: { count: 1.63, size: 1.08, speed: 1.25, wind: 1.13, accumulation: 2.34 }
 };
 
 export class WeatherSystem {

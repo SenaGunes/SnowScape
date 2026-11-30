@@ -16,13 +16,14 @@ const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const allAnimals = env.SNOWSCAPE_QA_ALL_ANIMALS === '1';
 const sceneCheck = env.SNOWSCAPE_QA_LIVING === '1';
+const snowSoak = env.SNOWSCAPE_QA_SNOW_SOAK === '1';
 const celebrationCheck = sceneCheck || env.SNOWSCAPE_QA_CELEBRATION === '1';
 const panelCheck = celebrationCheck || env.SNOWSCAPE_QA_PANEL === '1';
 const releaseCheck = env.SNOWSCAPE_QA_RELEASE === '1';
 const soakSeconds = Number(env.SNOWSCAPE_QA_SOAK_SECONDS || 0);
-if (celebrationCheck) {
+if (celebrationCheck || snowSoak) {
   assert.equal(process.argv[2], undefined, 'The scene checks need the Vite renderer and the local Electron executable');
-  env.VITE_DEV_SERVER_URL = 'http://127.0.0.1:5173';
+  env.VITE_DEV_SERVER_URL = 'http://127.0.0.1:' + (snowSoak ? '5174' : '5173');
 }
 let child;
 let vite;
@@ -623,8 +624,8 @@ async function checkScene(client) {
   console.log('Responsive scene:', JSON.stringify(responsive));
 }
 
-async function waitForRenderer(client, condition) {
-  for (let i = 0; i < 140; i++) {
+async function waitForRenderer(client, condition, attempts = 140) {
+  for (let i = 0; i < attempts; i++) {
     if (await client.evaluate(condition)) return;
     await delay(125);
   }
@@ -683,9 +684,98 @@ const snowman = {
   customization: { name: 'Kırağı', hat: 'beanie', face: 'happy', outfit: 'sweater', outfitColor: '#9FC6B3', accessory: 'cocoa' }
 };
 
+async function checkNaturalSnow() {
+  await writeFile(join(profile, 'snowscape-state.json'), JSON.stringify({
+    version: 1, snowReserve: 25, snowmen: [],
+    settings: { plowCount: 0, snowDensity: 70, windStrength: 32, weatherMode: 'heavy', performanceProfile: 'balanced', alwaysOnTop: true }
+  }));
+  const client = await launch();
+  await waitForRenderer(client, 'Boolean(document.querySelector(".snowscape-canvas")?.width)');
+  await client.evaluate(`(async () => {
+    const [{ SnowEngine }, { PlowSystem }] = await Promise.all([
+      import('/src/engine/SnowEngine.ts'), import('/src/engine/PlowSystem.ts')
+    ]);
+    const observation = window.snowSoak = { seconds: 0, peakVehicles: 0 };
+    const advanceSnow = SnowEngine.prototype.update;
+    SnowEngine.prototype.update = function (dt, ...args) {
+      if (!observation.snow) observation.snow = this;
+      observation.seconds += dt;
+      advanceSnow.call(this, dt, ...args);
+    };
+    const advancePlows = PlowSystem.prototype.update;
+    let last;
+    PlowSystem.prototype.update = function (...args) {
+      advancePlows.apply(this, args);
+      const [, width, , snow] = args;
+      const current = this.getPlows()[0];
+      observation.peakVehicles = Math.max(observation.peakVehicles, this.getPlows().length);
+      if (!last && current && !observation.first) {
+        const { start, end } = current.zone;
+        const pileX = current.returnSide === 1 ? 52 : width - 52;
+        observation.first = { start, end, pileX, width, depth: snow.averageDepth(start, end, () => true), pile: snow.getHeightAt(pileX) };
+      }
+      if (last && !current && !observation.finished) {
+        const { start, end, pileX } = observation.first;
+        observation.finished = { depth: snow.averageDepth(start, end, () => true), pile: snow.getHeightAt(pileX), x: last.x };
+      }
+      last = current;
+    };
+  })()`);
+  await waitForRenderer(client, 'Boolean(window.snowSoak.snow)');
+  const sample = () => client.evaluate(`(() => {
+    const { snow, seconds, peakVehicles } = window.snowSoak;
+    const depths = Array.from({ length: 120 }, (_, i) => snow.getHeightAt(i * innerWidth / 119));
+    const counter = Number(document.querySelector('.ground-snow-badge strong')?.textContent);
+    return { seconds, peakVehicles, mass: snow.getUsableSnowMass(), min: Math.min(...depths), max: Math.max(...depths), counter };
+  })()`);
+  const first = await sample();
+  console.log('Natural accumulation started:', JSON.stringify(first));
+  let sampleNow = first;
+  const started = Date.now();
+  while (sampleNow.seconds - first.seconds < 900 || Date.now() - started < 900_000) {
+    assert.ok(Date.now() - started < 1_500_000, 'The visible simulation did not complete 900 seconds');
+    await delay(Math.max(2000, Math.min(60_000, (900 - sampleNow.seconds + first.seconds) * 1000)));
+    sampleNow = await sample();
+    console.log('Natural accumulation:', JSON.stringify(sampleNow));
+  }
+  assert.equal(sampleNow.peakVehicles, 0);
+  assert.ok(sampleNow.mass > first.mass * 1.4 && sampleNow.max > sampleNow.min + 10 && sampleNow.max <= 78);
+  assert.ok(Math.abs(sampleNow.counter - Math.floor(sampleNow.mass / 10)) <= 1);
+  if (env.SNOWSCAPE_QA_DRIFTS_SCREENSHOT) {
+    await client.evaluate("document.documentElement.style.background = '#b6b4ce'");
+    const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(env.SNOWSCAPE_QA_DRIFTS_SCREENSHOT, Buffer.from(data, 'base64'));
+  }
+  await client.evaluate(`document.querySelector('[title="SnowScape Ayarları"]').click()`);
+  await waitForRenderer(client, 'Boolean(document.querySelector(".settings-categories button"))');
+  await client.evaluate(`Array.from(document.querySelectorAll('.settings-categories button')).find(b => b.textContent === 'Kar ve Fizik').click()`);
+  await waitForRenderer(client, 'Boolean(document.querySelector("section:not([hidden]) input[aria-label=\\"Kar küreme aracı sayısı\\"]"))');
+  await client.evaluate(`(() => {
+    const setSlider = (name, value) => {
+      const control = document.querySelector('input[aria-label="' + name + '"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(control, value);
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    setSlider('Kar yoğunluğu', '0');
+    setSlider('Kar küreme aracı sayısı', '1');
+  })()`);
+  await waitForRenderer(client, '(async()=> (await window.snowscape.loadState()).settings.plowCount === 1)()');
+  await waitForRenderer(client, 'Boolean(window.snowSoak.finished)', 400);
+  const mission = await client.evaluate('({ initial: window.snowSoak.first, finished: window.snowSoak.finished })');
+  assert.ok(mission.finished.depth < mission.initial.depth - 1 && mission.finished.pile > mission.initial.pile);
+  assert.ok(mission.finished.x < 0 || mission.finished.x > mission.initial.width);
+  assert.deepEqual(client.errors, []);
+  await quit(client);
+  console.log('Natural drift cleared after 15 minutes:', JSON.stringify(mission));
+}
+
 try {
-  if (celebrationCheck) {
-    vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--strictPort'], { env, stdio: 'inherit' });
+  if (celebrationCheck || snowSoak) {
+    const args = snowSoak
+      ? ['--input-type=module', '-e', "import {createServer} from 'vite'; await (await createServer({server:{host:'127.0.0.1',port:5174,watch:{ignored:()=>true},hmr:false}})).listen()"]
+      : ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--strictPort'];
+    vite = spawn(process.execPath, args, { env, stdio: 'inherit' });
     for (let i = 0; i < 150; i++) {
       if (vite.exitCode !== null) throw new Error('Vite stopped before the scene check');
       const ready = await fetch(env.VITE_DEV_SERVER_URL).then((r) => r.ok).catch(() => false);
@@ -694,6 +784,29 @@ try {
       await delay(100);
     }
   }
+  if (snowSoak) await checkNaturalSnow();
+  else await runSmoke();
+} finally {
+  if (child?.exitCode === null) {
+    const exit = once(child, 'exit');
+    child.kill();
+    await exit;
+  }
+  if (vite?.exitCode === null) {
+    const exit = once(vite, 'exit');
+    vite.kill();
+    await exit;
+  }
+  try {
+    await rm(profile, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
+  } catch (error) {
+    if (error.code !== 'EBUSY') throw error;
+    console.error('Temporary test profile is still locked:', profile);
+    process.exitCode ||= 1;
+  }
+}
+
+async function runSmoke() {
   let client = await launch();
   await waitForRenderer(client, "Boolean(document.querySelector('.snowscape-canvas'))");
   await delay(300);
@@ -849,11 +962,52 @@ try {
       root.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: x, clientY: y }));
       await new Promise(r => setTimeout(r, 15));
     }
-    const canvases = [...document.querySelectorAll('.character-preview')];
-    return { count: canvases.length, drawn: canvases.every(c =>
-      c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((value, index) => index % 4 === 3 && value > 0)) };
+    const tabs = [...document.querySelectorAll('.customizer-tabs button')];
+    let count = 0, drawn = true;
+    for (const tab of tabs) {
+      tab.click();
+      await new Promise(r => setTimeout(r, 100));
+      const canvases = [...document.querySelectorAll('.character-preview')];
+      count += canvases.length;
+      drawn &&= canvases.every(c =>
+        c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((value, index) => index % 4 === 3 && value > 0));
+    }
+    tabs[0].click();
+    return { count, drawn };
   })()`);
   assert.deepEqual(previews, { count: sceneCheck ? 22 : 21, drawn: true });
+  if (sceneCheck) {
+    const fits = await client.evaluate(`(async () => {
+      const [{ SnowmanSystem }, { THEMES }] = await Promise.all([
+        import('/src/engine/SnowmanRenderer.ts'), import('/src/themes/themes.ts')
+      ]);
+      const renderer = new SnowmanSystem();
+      const example = (await window.snowscape.loadState()).snowmen[0];
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 72;
+      const ctx = canvas.getContext('2d');
+      const results = [];
+      for (const radii of [[32, 20], [48, 37, 23]]) for (const scale of [.7, 1.45]) {
+        for (const outfit of ['scarf','sweater','coat','tuxedo']) {
+          ctx.clearRect(0, 0, 72, 72);
+          renderer.drawPreview(ctx, { ...example, radii, scale, customization: {
+            ...example.customization, outfit, hat: 'tophat', accessory: 'broom'
+          } }, Object.values(THEMES)[0]);
+          const data = ctx.getImageData(0, 0, 72, 72).data;
+          const inside = data.some((alpha, index) => index % 4 === 3 && alpha > 200);
+          const border = data.some((alpha, index) => {
+            if (index % 4 !== 3 || alpha < 60) return false;
+            const pixel = Math.floor(index / 4);
+            return pixel < 72 || pixel >= 72 * 71 || pixel % 72 === 0 || pixel % 72 === 71;
+          });
+          results.push({ tiers: radii.length, scale, outfit, fits: inside && !border });
+        }
+      }
+      return results;
+    })()`);
+    assert.ok(fits.every(row => row.fits), JSON.stringify(fits.filter(row => !row.fits)));
+    console.log('Apparel previews with two and three tiers:', fits.length);
+  }
   if (env.SNOWSCAPE_QA_CUSTOMIZER_SCREENSHOT) {
     await client.evaluate("document.documentElement.style.background = '#a79bc2'");
     const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
@@ -911,6 +1065,7 @@ try {
         fire('pointerdown',centerX,headCenterY);
         fire('pointermove',centerX+70,headCenterY);
         for (let i=0; i<40 && emitted === 0; i++) await new Promise(r=>setTimeout(r,50));
+        await new Promise(r=>setTimeout(r,180));
         const during = emitted;
         await new Promise(r=>setTimeout(r,250));
         const parked = emitted;
@@ -960,11 +1115,12 @@ try {
         const bounds = panel.getBoundingClientRect();
         return { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom,
           viewport: [innerWidth, innerHeight], overflow: getComputedStyle(panel).overflowY,
-          scroll: panel.scrollHeight > panel.clientHeight };
+          scroll: panel.scrollHeight > panel.clientHeight,
+          aboveDock: bounds.bottom <= document.querySelector('.floating-dock').getBoundingClientRect().top };
       })()`);
       assert.deepEqual(panel.viewport, [width, height]);
       assert.ok(panel.left >= 0 && panel.top >= 0 && panel.right <= width && panel.bottom <= height &&
-        panel.overflow === 'auto' && (height > 360 || panel.scroll), JSON.stringify(panel));
+        panel.overflow === 'auto' && panel.aboveDock && (height > 360 || panel.scroll), JSON.stringify(panel));
       console.log('Customizer fit:', JSON.stringify(panel));
     }
     await client.send('Emulation.clearDeviceMetricsOverride');
@@ -972,9 +1128,14 @@ try {
   }
   const rewardUI = { 'frost-cap': ['hat', 'Kırağı Beresi'], 'winter-scarf': ['outfit', 'Buz Mavisi Atkı'], lantern: ['accessory', 'Kış Feneri'], 'pine-sprig': ['accessory', 'Çam Dalı'] };
   const [field, label] = rewardUI[giftRewards[0]];
+  const group = field === 'hat' ? 0 : field === 'outfit' ? 1 : 3;
+  await client.evaluate(`document.querySelectorAll('.customizer-tabs button')[${group}].click()`);
+  await waitForRenderer(client, `[...document.querySelectorAll('.customizer-popover .chip-btn')].some(b => b.textContent.trim() === ${JSON.stringify(label)})`);
   await client.evaluate(`[...document.querySelectorAll('.customizer-popover .chip-btn')].find((button) => button.textContent.trim() === ${JSON.stringify(label)}).click(); true`);
   await delay(200);
   assert.equal((await client.evaluate('window.snowscape.loadState()')).snowmen[0].customization[field], giftRewards[0]);
+  await client.evaluate("document.querySelector('.customizer-tabs button').click()");
+  await waitForRenderer(client, "Boolean(document.querySelector('[aria-label=\"Yüz İfadesi\"]'))");
   await client.evaluate(`(() => {
     const choice = [...document.querySelectorAll('.customizer-popover .chip-btn')].find((button) =>
       button.textContent.trim() === 'Uykulu');
@@ -1096,6 +1257,24 @@ try {
     assert.equal(active.snowmen[0].customization.cosmetics.glasses, 'glasses');
     await waitForRenderer(client, "['fox','paint','lamp','crystal'].every((id)=>window.qaSelectedEffects[id])");
     console.log('Live collection: reward', reward, 'and five slots equipped');
+    const collectionPreviews = await client.evaluate(`(async () => {
+      const tabs = [...document.querySelectorAll('.winter-panel .winter-tabs button')];
+      const totals = [];
+      for (const tab of tabs) {
+        tab.click();
+        await new Promise(r => setTimeout(r, 100));
+        const cards = [...document.querySelectorAll('.winter-reward')];
+        const drawn = cards.every(card => {
+          const c = card.querySelector('canvas');
+          return c && c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((n,i) => i % 4 === 3 && n > 0);
+        });
+        totals.push([cards.length, drawn, cards.some(card => card.disabled)]);
+      }
+      tabs[0].click();
+      return totals;
+    })()`);
+    assert.deepEqual(collectionPreviews, [[7,true,true],[7,true,true],[5,true,true],[3,true,true],[6,true,true]]);
+    console.log('Collection previews by category:', JSON.stringify(collectionPreviews));
     for (const [width, height] of [[320, 360],[1366,768],[2560,1440]]) {
       await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       await delay(220);
@@ -1119,6 +1298,21 @@ try {
     }
   }
   if (process.env.SNOWSCAPE_QA_SCREENSHOT) {
+    if (env.SNOWSCAPE_QA_PACKED_COLLECTION === '1') {
+      await client.evaluate(`(async () => {
+        const snapshot = await window.snowscape.loadState();
+        await window.snowscape.saveState({ ...snapshot, snowmen: [{
+          ...snapshot.snowmen[0], customization: { ...snapshot.snowmen[0].customization, cosmetics: { glasses: 'glasses' } }
+        }], ornaments: { unlocked: Array.from({length:12},(_,i)=>i), placed: Array.from({length:12},(_,i)=>i) },
+        winterCollection: { unlocked: ['glasses','lamp','fox','paint','crystal','birdhouse'],
+          active: {village:'lamp', animal:'fox', paint:'paint', tree:'crystal'} } });
+      })()`);
+      await client.send('Page.reload');
+      await waitForRenderer(client, "Boolean(document.querySelector('.winter-toggle'))");
+      await client.evaluate("document.documentElement.style.background = '#a79bc2'; document.querySelector('.winter-toggle').click()");
+      await waitForRenderer(client, 'document.querySelector(".winter-progress progress")?.value === 6');
+      await delay(400);
+    }
     const { data } = await client.send('Page.captureScreenshot', { format: 'png' });
     await writeFile(process.env.SNOWSCAPE_QA_SCREENSHOT, Buffer.from(data, 'base64'));
   }
@@ -1159,22 +1353,4 @@ try {
   }
   console.log(JSON.stringify({ metrics, devicePixelRatio: view[2], measured60, measured30, paused,
     restoredSnowman: restored.snowmen[0].id, previews }, null, 2));
-} finally {
-  if (child?.exitCode === null) {
-    const exit = once(child, 'exit');
-    child.kill();
-    await exit;
-  }
-  if (vite?.exitCode === null) {
-    const exit = once(vite, 'exit');
-    vite.kill();
-    await exit;
-  }
-  try {
-    await rm(profile, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
-  } catch (error) {
-    if (error.code !== 'EBUSY') throw error;
-    console.error('Temporary test profile is still locked:', profile);
-    process.exitCode ||= 1;
-  }
 }

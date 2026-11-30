@@ -1,5 +1,42 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.9.1 — Aşama 4.1
+
+Windows 10 x64 (19045), Electron 33.4.11 ve 1853 × 1080 çalışma alanı. TypeScript denetimi ve 32 motor testi geçti.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Kar miktarı | Toplanabilir zemin, sıkı taban ve bekleyen taşma ayrı hesaplandı. Düğmeden çıkan 20 piksel yarıçaplı kar topu 3 rezerv birimine eşit. Kar toplama, yuvarlama, küreme, yeniden dağıtım ve dolu rezervde taşan karın korunması sınandı. |
+| Yağış | Dört modda tane sayısı, boyut, hız, rüzgâr ve fiziksel birikim karşılaştırıldı. Üç katman kaldı. Mod geçişi ve karşı rüzgâr yönlerindeki birikim regresyonları geçti. |
+| Çevre ve şeffaflık | Geliştirme uygulamasında özel duvar kâğıdı görüntülendi. Sıfır sahne opaklığında örnek üst alan pikseli tamamen şeffaftı. Kar kristalleri ve yansımalar aynı Canvas katmanlarında çizildi. |
+| Motor engelleri | Kardan adam ve kar topu koruma alanları, araç geri manevrası, iki yönü kapanan rota ve alternatif kenardan çıkış testleri geçti. Hayvan, hediye ve dekorasyonlar araç için fiziksel engel oluşturmuyor. |
+| Paneller ve kayıt | İki ve üç katlı kardan adamlarda 16 kıyafet ve ölçek kombinasyonu piksel kontrolünü geçti. Kişiselleştirme paneli 640 × 360, 1366 × 768 ve 2560 × 1440 görünümünde kontrol çubuğunun üstünde kaldı. Koleksiyon 320 × 360 dahil üç görünümde ekran sınırında kaldı. Beş kategoride 28 önizleme, kilitli kart durumu, etkin seçim ve yeniden yükleme doğrulandı. |
+| Canlı görev ve eski mekanikler | İki araç yoğun bölgelere sırayla girdi ve karşı kenarlardan ayrıldı. Örnek bölgede kar yaklaşık 61,6’dan 41,0 piksele indi, teslim yığını 27,8’den 78 piksele çıktı. Hediye açma, 12 süs, pırıltı izi ve eski kardan adam kaydı doğrulandı. |
+
+### Kesintisiz doğal birikim
+
+Görünür Electron sahnesinde araç sayısı 0, yoğun kar ayarı %70 ve rüzgâr +32 idi. Gerçek süre 15 dakikayı, simülasyon 900 saniyeyi geçti. Test bölgelere yapay kar eklemedi. Toplanabilir kütle modelde 8.477,7’den 24.408,1’e çıktı. Son örnekte derinlik 53,4–67,6 piksel, Zemin sayacı 2.440 birimdi ve kütle dönüşümüyle eşleşti. Bu süre boyunca araç sahneye girmedi.
+
+Aynı sahnede yağış kapatılıp bir araç etkinleştirildi. Seçilen bölgenin ortalama derinliği 66,2’den 49,4 piksele düştü. Teslim yığını 55,5’ten 77,3 piksele çıktı ve araç ekran dışına ayrıldı.
+
+Uzun testten sonra yalnızca çizim değişti. Son paket kar yüzeyini dar bir Canvas katmanında önbelleğe alıp saniyede en çok 30 kez güncelliyor. Kütle, temas ve hareket hesaplamaları aynı simülasyon döngüsünde çalışıyor.
+
+### Paket performansı ve doğrulama
+
+| 1853 × 1080 Portable | v1.9.0 yeniden ölçüm | v1.9.1 son paket |
+| --- | ---: | ---: |
+| Kararlı FPS | 52,1–56,3 | 59,5–59,9 |
+| p95 kare aralığı | 26,7–27,3 ms | 17,9–21,6 ms |
+| CPU | %11,4 | %13,2 |
+| En yoğun GPU motoru ortalaması | %42,7 | %43,0 |
+| RAM çalışma kümesi | 464,4 MiB | 408,7 MiB |
+
+Örnekler aynı makinede görünür pencere, geçici profil ve Dengeli ayarda alındı. FPS örneği 2,2 saniye, kaynak örneği 5 saniyeydi. v1.9.1’in önbellek öncesi Portable ölçümü 44,9–52,2 FPS verdi. v1.9.0 için aşağıdaki önceki oturumun ölçümleri farklı sistem yükünde alınmıştı.
+
+- Yoğun küreme testindeki geliştirme sahnesi 50,9 FPS ve p95 27,8 ms verdi. Bu örnekte 60 FPS korunamadı.
+- Windows imleç sorgusunda gökyüzü alttaki masaüstü uygulamasına, görev çubuğu Explorer’a, SnowScape kontrolleri uygulamaya yönlendi.
+- Setup ve Portable arşiv içerik denetimi sıfır çıkış koduyla geçti. Setup başlatıcısı açıldı. SHA-256 değerleri `release/SHA256SUMS.txt` dosyasında. Windows 11 ve tam Setup kurulumu bu aşamada denenmedi.
+
 ## 1.9.0 — Aşama 4
 
 Windows 10 x64 (19045), Electron 33.4.11, yerel çalışma alanı 1853 × 1080 ve %100 DPI. Tip denetimi, derleme ve 30 motor testi geçti. v1.8.3 karşılaştırması aynı makinede, ön planda ve geçici profille yapıldı.

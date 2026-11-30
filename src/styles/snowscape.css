@@ -104,6 +104,18 @@ body,
   gap: 4px;
 }
 
+.ground-snow-badge {
+  order: -3;
+  padding: 4px 2px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 395px) {
+  .ground-snow-badge { display: none; }
+}
+
 .customizer-popover {
   position: fixed;
   width: 308px;
@@ -141,12 +153,22 @@ body,
 .winter-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .winter-tabs button { padding: 4px 7px; font-size: 11px; }
 .winter-tabs [aria-pressed=true], .winter-reward[aria-pressed=true] { background: #dce8ed; border-color: #879eac; }
+.winter-progress { display: flex; align-items: center; gap: 9px; margin: 0 0 9px; font-size: 11px; }
+.winter-progress progress { appearance: none; flex: 1; height: 7px; min-width: 0; }
+.winter-progress progress::-webkit-progress-bar { border-radius: 999px; background: #DFE6EE; }
+.winter-progress progress::-webkit-progress-value { border-radius: 999px; background: #83AEBE; }
+.winter-category-count { color: #57697A; font-size: 10.5px; margin-bottom: 7px; }
 .winter-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-.winter-reward { display: flex; gap: 6px; text-align: left; align-items: center; font-size: 11px; min-height: 46px; }
-.winter-reward i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.winter-reward { display: flex; gap: 4px; text-align: left; align-items: center; font-size: 11px; min-height: 53px; padding: 4px; }
+.winter-reward-preview { width: 40px; height: 40px; flex: 0 0 40px; }
 .winter-reward small { display: block; font-size: 9px; margin-top: 2px; }
 .winter-reward:disabled { color: #647283; background: rgba(230, 233, 241, .52); cursor: default; }
-.winter-reward:disabled i { opacity: .52; }
+.winter-reward[data-unlocked=false] canvas { opacity: .62; }
+.winter-tier { display: inline-flex; border-radius: 4px; padding: 1px 3px; margin-right: 3px; }
+.winter-tier-0 { background: #E2E9EC; color: #405D6C; }
+.winter-tier-1 { background: #DFECE4; color: #406957; }
+.winter-tier-2 { background: #EDE3F4; color: #684E84; }
+.winter-tier-3 { background: #F6E8C8; color: #765829; }
 .winter-target { display: flex; justify-content: space-between; align-items: center; gap: 7px; font-size: 12px; margin: 5px 0 9px; }
 .winter-target select { max-width: 60%; }
 .ball-menu { position: fixed; z-index: 46; display: flex; gap: 5px; padding: 5px; background: #f7f5fa; }
@@ -158,7 +180,8 @@ body,
 }
 .customizer-popover .character-grid { gap: 5px; }
 .customizer-popover .character-grid .chip-btn { min-height: 58px; }
-.winter-color-row { display: flex; gap: 10px; justify-content: space-between; margin: 9px 0; }
+.customizer-tabs { margin: 10px 0; }
+.winter-color-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin: 9px 0; }
 .winter-color-row label { display: flex; gap: 4px; align-items: center; font-size: 11px; }
 .winter-color-row input { width: 22px; height: 22px; padding: 1px; border: 0; background: transparent; }
 

@@ -50,6 +50,9 @@ interface VillageWindow { x: number; y: number; scale: number; phase: number; li
 
 interface VillageHouse {
   id: string;
+  x: number;
+  ground: number;
+  scale: number;
   windows: VillageWindow[];
 }
 
@@ -62,7 +65,7 @@ export class SceneRenderer {
   private veilPaint?: { height: number; pixelHeight: number; gradient: CanvasGradient };
   private treeStamps = new Map<number, HTMLCanvasElement>();
   private windowGlowStamp: HTMLCanvasElement | null = null;
-  private driftStamp: HTMLCanvasElement | null = null;
+  private driftStamps: HTMLCanvasElement[] = [];
   private driftBanks: DriftBank[] = [];
   public readonly roofSnow = new RoofSnow();
   public lamps: { x: number; y: number }[] = [];
@@ -175,8 +178,12 @@ export class SceneRenderer {
     ctx.restore();
   }
 
-  private paintTree(ctx: CanvasRenderingContext2D, theme: ThemePalette, load: number, tone: number): void {
-    ctx.fillStyle = '#9B9184';
+  private paintTree(ctx: CanvasRenderingContext2D, theme: ThemePalette, load: number, tone: number, plaza = false): void {
+    if (plaza) {
+      const bark = ctx.createLinearGradient(-2, -3, 2, 0);
+      bark.addColorStop(0, '#897E71'); bark.addColorStop(.64, '#AF9F8C'); bark.addColorStop(1, '#877D70');
+      ctx.fillStyle = bark;
+    } else ctx.fillStyle = '#9B9184';
     ctx.fillRect(-2, -16, 4, 17);
     for (let i = 2; i >= 0; i--) {
       const top = -65 + i * 13;
@@ -192,6 +199,14 @@ export class SceneRenderer {
       ctx.quadraticCurveTo(spread * 0.28, top + 34, -spread, top + 29);
       ctx.quadraticCurveTo(-spread * 0.32, top + 19, 0, top);
       ctx.fill();
+      if (plaza) {
+        ctx.strokeStyle = 'rgba(80,117,111,.42)';
+        ctx.lineWidth = .72;
+        ctx.beginPath();
+        ctx.moveTo(-spread * .68, top + 27); ctx.quadraticCurveTo(-spread * .23, top + 30.9, -2, top + 27.3);
+        ctx.moveTo(1, top + 27.9); ctx.quadraticCurveTo(spread * .4, top + 30, spread * .77, top + 27.6);
+        ctx.stroke();
+      }
       if (load < .025) continue;
       const edge = 0.45 + load * .49;
       const bank = ctx.createLinearGradient(0, top + 10, 0, top + 25 + load * 6);
@@ -356,7 +371,7 @@ export class SceneRenderer {
       ctx.stroke();
     }
     ctx.restore();
-    this.houses.push({ id, windows: windows.map(([wx, wy], index) => ({
+    this.houses.push({ id, x, ground: y, scale, windows: windows.map(([wx, wy], index) => ({
       x: x + wx * scale,
       y: y + wy * scale,
       scale,
@@ -448,7 +463,7 @@ export class SceneRenderer {
     ctx.translate(12, 0);
     groundShadow(ctx, 53.2, .23);
     ctx.scale(PLAZA_TREE_SCALE * PLAZA_TREE_WIDTH, PLAZA_TREE_SCALE);
-    this.paintTree(ctx, theme, .57, 2);
+    this.paintTree(ctx, theme, .57, 2, true);
     ctx.restore();
     for (const [bx, by, angle] of [[61, -4, -.06], [82, 12, .09]]) {
       ctx.save(); ctx.translate(bx, by); ctx.rotate(angle);
@@ -486,19 +501,28 @@ export class SceneRenderer {
     }
     ctx.save();
     const opacity = ctx.globalAlpha;
-    for (const house of this.houses) for (const window of house.windows) {
-      if (!window.lit) continue;
-      const pulse = .93 + Math.sin(this.elapsed * .45 + window.phase * 8) * .07;
-      const radius = 15 * window.scale;
-      ctx.globalAlpha = opacity * pulse;
-      ctx.drawImage(this.windowGlowStamp, window.x - radius, window.y - radius, radius * 2, radius * 2);
-      const s = window.scale;
-      ctx.fillStyle = '#FFD59C';
-      ctx.fillRect(window.x - 3.7 * s, window.y - 3.7 * s, 7.4 * s, 7.4 * s);
-      ctx.fillStyle = '#FFF0C6';
-      ctx.fillRect(window.x - 3.4 * s, window.y - 3.5 * s, 6.8 * s, 2.5 * s);
-      ctx.fillStyle = 'rgba(155,108,81,.52)';
-      ctx.fillRect(window.x - .36 * s, window.y - 3.7 * s, .72 * s, 7.4 * s);
+    for (const house of this.houses) {
+      let lit = 0;
+      for (const window of house.windows) {
+        if (!window.lit) continue;
+        lit++;
+        const pulse = .93 + Math.sin(this.elapsed * .45 + window.phase * 8) * .07;
+        const radius = 15 * window.scale;
+        ctx.globalAlpha = opacity * pulse;
+        ctx.drawImage(this.windowGlowStamp, window.x - radius, window.y - radius, radius * 2, radius * 2);
+        const s = window.scale;
+        ctx.fillStyle = '#FFD59C';
+        ctx.fillRect(window.x - 3.7 * s, window.y - 3.7 * s, 7.4 * s, 7.4 * s);
+        ctx.fillStyle = '#FFF0C6';
+        ctx.fillRect(window.x - 3.4 * s, window.y - 3.5 * s, 6.8 * s, 2.5 * s);
+        ctx.fillStyle = 'rgba(155,108,81,.52)';
+        ctx.fillRect(window.x - .36 * s, window.y - 3.7 * s, .72 * s, 7.4 * s);
+      }
+      if (lit > 0) {
+        ctx.globalAlpha = opacity * (.10 + .17 * lit / house.windows.length);
+        ctx.drawImage(this.windowGlowStamp, house.x - 32 * house.scale, house.ground - 2.5 * house.scale,
+          64 * house.scale, 13 * house.scale);
+      }
     }
     ctx.restore();
   }
@@ -573,8 +597,8 @@ export class SceneRenderer {
     groundShadow(ctx, 9, .15);
     ctx.save(); ctx.scale(1, .29);
     const reflection = ctx.createRadialGradient(1, 7, 1, 2, 9, 24);
-    reflection.addColorStop(0, 'rgba(255,211,130,.38)');
-    reflection.addColorStop(.45, 'rgba(255,223,152,.18)');
+    reflection.addColorStop(0, 'rgba(255,211,130,.48)');
+    reflection.addColorStop(.43, 'rgba(255,223,152,.27)');
     reflection.addColorStop(1, 'rgba(255,223,159,0)');
     ctx.fillStyle = reflection; ctx.fillRect(-22, -15, 48, 48); ctx.restore();
     ctx.fillStyle = color;
@@ -634,7 +658,7 @@ export class SceneRenderer {
     this.roofGeometry = [];
     const previousLights = new Map(this.houses.flatMap((house) => house.windows.map((window, i) => [`${house.id}:${i}`, window] as const)));
     this.houses = [];
-    this.driftStamp = null;
+    this.driftStamps = [];
     this.driftBanks = [];
     this.plazaOrnamentSlots = [];
     this.treeStamps.clear();
@@ -791,10 +815,16 @@ export class SceneRenderer {
     this.drawVillageWindows(ctx);
     if (this.plazaOrnamentSlots.length) {
       const { x, y: ground, scale } = this.plazaTreeBase;
+      if (this.windowGlowStamp) {
+        ctx.save();
+        ctx.globalAlpha *= .28;
+        ctx.drawImage(this.windowGlowStamp, x - 121 * scale, ground - 4 * scale, 96 * scale, 20 * scale);
+        ctx.restore();
+      }
       if ((complete || hasLights) && this.windowGlowStamp) {
         ctx.save();
         const opacity = ctx.globalAlpha;
-        ctx.globalAlpha = opacity * (complete ? .30 : .16);
+        ctx.globalAlpha = opacity * (complete ? .38 : .20);
         ctx.drawImage(this.windowGlowStamp, x - 63 * scale, ground - 11 * scale, 126 * scale, 31 * scale);
         ctx.globalAlpha = opacity * (complete ? .17 : .09);
         ctx.drawImage(this.windowGlowStamp, x - 28 * scale, ground - 6 * scale, 88 * scale, 23 * scale);
@@ -855,34 +885,47 @@ export class SceneRenderer {
   }
 
   private drawTerrainBanks(ctx: CanvasRenderingContext2D, theme: ThemePalette, snow: SnowEngine): void {
-    if (!this.driftStamp) {
-      const stamp = document.createElement('canvas');
-      stamp.width = 64; stamp.height = 24;
-      const paint = stamp.getContext('2d')!;
-      const fill = paint.createLinearGradient(0, 4, 0, 23);
-      fill.addColorStop(0, theme.snowHighlight);
-      fill.addColorStop(.44, theme.snowFill);
-      fill.addColorStop(1, theme.snowShadow);
-      paint.fillStyle = fill;
-      paint.beginPath(); paint.moveTo(0, 20);
-      paint.bezierCurveTo(12, 18, 16, 6, 28, 6);
-      paint.bezierCurveTo(40, 4, 43, 15, 64, 19);
-      paint.bezierCurveTo(52, 23, 14, 24, 0, 20); paint.fill();
-      this.driftStamp = stamp;
+    if (!this.driftStamps.length) {
+      this.driftStamps = [0, 1, 2].map((variant) => {
+        const stamp = document.createElement('canvas');
+        stamp.width = 64; stamp.height = 24;
+        const paint = stamp.getContext('2d')!;
+        const fill = paint.createLinearGradient(0, 4, 0, 23);
+        fill.addColorStop(0, theme.snowHighlight);
+        fill.addColorStop(.44, theme.snowFill);
+        fill.addColorStop(1, theme.snowShadow);
+        paint.fillStyle = fill;
+        paint.beginPath(); paint.moveTo(0, 20);
+        const crest = 19 + variant * 9;
+        paint.bezierCurveTo(12, 19, crest - 10, 5 + variant, crest, 5);
+        paint.bezierCurveTo(crest + 13, 4, 51, 17 - variant, 64, 19);
+        paint.bezierCurveTo(52, 23, 14, 24, 0, 20); paint.fill();
+        paint.strokeStyle = 'rgba(161,193,210,.57)';
+        paint.lineWidth = .8; paint.lineCap = 'round';
+        paint.beginPath();
+        paint.moveTo(crest - 4, 11); paint.quadraticCurveTo(crest + 5, 9, crest + 14, 13);
+        paint.moveTo(crest + 3, 16); paint.lineTo(crest + 8, 16.8);
+        paint.stroke();
+        return stamp;
+      });
     }
     ctx.save();
     const opacity = ctx.globalAlpha;
-    for (const bank of this.driftBanks) {
+    for (const [index, bank] of this.driftBanks.entries()) {
       const x = bank.x + this.breeze * 9 * bank.scale;
       const depth = snow.getHeightAt(x);
       if (depth <= 28) continue;
-      const relief = Math.min(1, (depth - 28) / 23);
+      const relief = Math.min(1, (depth - 28) / 32);
       const width = bank.span * bank.scale * (.64 + relief * .36);
-      const height = bank.scale * (5 + relief * 11);
-      ctx.globalAlpha = opacity * (.34 + relief * .47);
-      ctx.drawImage(this.driftStamp, x - width / 2, bank.y - height * .82, width, height);
+      const height = bank.scale * (6 + relief * (13 + index % 4));
+      ctx.globalAlpha = opacity * (.38 + relief * .57);
+      ctx.drawImage(this.driftStamps[index % this.driftStamps.length], x - width / 2, bank.y - height * .82, width, height);
     }
     ctx.restore();
+  }
+
+  public drawRewardPreview(ctx: CanvasRenderingContext2D, reward: WinterReward, theme: ThemePalette): void {
+    this.drawVillageReward(ctx, reward, 36, 53, 1.35, theme);
   }
 
   private drawVillageReward(ctx: CanvasRenderingContext2D, reward: WinterReward, x: number, y: number,
