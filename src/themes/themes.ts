@@ -196,5 +196,6 @@ export const OUTFIT_PALETTE = [
   '#B7ACE0', // Yumuşak lavanta
   '#9FC6B3', // Adaçayı yeşili
   '#F2C59B', // Sıcak karamel krem
+  '#D39187', '#ACC5CC', '#C6A889', '#867AA6',
   '#7D849E'  // Klasik gece grisi
 ];

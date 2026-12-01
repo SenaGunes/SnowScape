@@ -58,59 +58,103 @@ def draw_soft_circle(buf: bytearray, w: int, h: int, cx: float, cy: float, radiu
                 blend_pixel(buf, w, h, x, y, r, g, b, edge * alpha)
 
 
-def render_icon(size: int) -> bytes:
+def draw_line(buf: bytearray, size: int, x0: float, y0: float, x1: float, y1: float, weight: float, color: tuple):
+    steps = max(1, int(math.hypot(x1 - x0, y1 - y0) * 2))
+    for step in range(steps + 1):
+        t = step / steps
+        draw_soft_circle(buf, size, size, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, weight / 2, color, 0.9)
+
+
+def render_icon_pixels(size: int) -> bytearray:
     buf = bytearray(size * size * 4)
     cx = size / 2.0
     cy = size / 2.0
     r_bg = size * 0.45
 
-    # Soft pastel ice-blue to lavender rounded badge
+    # The squircle reads clearly as a tray icon on both Windows themes.
     for y in range(size):
         for x in range(size):
-            d = math.hypot(x - cx, y - cy)
+            d = ((abs(x + 0.5 - cx) ** 4 + abs(y + 0.5 - cy) ** 4)) ** 0.25
             if d <= r_bg + 1.2:
                 t = y / size
-                cr = int(212 + (242 - 212) * t)
-                cg = int(234 + (220 - 234) * t)
-                cb = int(248 + (238 - 248) * t)
+                cr = int(133 + 34 * t)
+                cg = int(176 - 13 * t)
+                cb = int(194 + 13 * t)
                 edge = min(1.0, max(0.0, r_bg + 0.6 - d))
+                hill_y = size * (0.79 + 0.045 * math.sin((x / size) * math.pi * 2.1))
+                if y >= hill_y:
+                    cr, cg, cb = 230, 239, 245
                 blend_pixel(buf, size, size, x, y, cr, cg, cb, edge)
 
-    # Soft snowy hill inside circle
-    for y in range(size):
-        for x in range(size):
-            d = math.hypot(x - cx, y - cy)
-            if d <= r_bg - size * 0.03:
-                hill_y = size * (0.72 + 0.05 * math.sin((x / size) * math.pi * 1.4))
-                if y >= hill_y:
-                    edge = min(1.0, max(0.0, (r_bg - size * 0.03) - d))
-                    blend_pixel(buf, size, size, x, y, 255, 252, 248, 0.96 * edge)
+    def circle(x, y, radius, color):
+        draw_soft_circle(buf, size, size, x * size, y * size, radius * size, color)
 
-    # Cozy two-ball snowman in center
-    draw_soft_circle(buf, size, size, cx, size * 0.63, size * 0.16, (255, 253, 250), 1.0)
-    draw_soft_circle(buf, size, size, cx, size * 0.43, size * 0.115, (255, 253, 250), 1.0)
+    def stroke(x0, y0, x1, y1, weight, color):
+        draw_line(buf, size, x0 * size, y0 * size, x1 * size, y1 * size, weight * size, color)
 
-    # Pastel powder-pink scarf
-    draw_soft_circle(buf, size, size, cx, size * 0.525, size * 0.055, (240, 178, 200), 0.95)
-    draw_soft_circle(buf, size, size, cx + size * 0.06, size * 0.545, size * 0.04, (240, 178, 200), 0.95)
+    # Snowman leaning into the flurry, with a soft shaded edge and cranberry scarf.
+    circle(.48, .68, .188, (204, 224, 235))
+    circle(.46, .656, .169, (249, 252, 249))
+    circle(.441, .44, .14, (208, 228, 237))
+    circle(.425, .422, .123, (252, 252, 246))
+    scarf = (177, 107, 136)
+    stroke(.342, .55, .526, .556, .062, scarf)
+    stroke(.499, .559, .555, .648, .054, scarf)
+    stroke(.532, .613, .551, .641, .018, (222, 156, 173))
+    circle(.402, .409, .017, (64, 83, 107))
+    circle(.480, .412, .017, (64, 83, 107))
+    stroke(.440, .448, .502, .464, .028, (196, 113, 76))
+    circle(.453, .669, .017, (121, 158, 175))
+    circle(.469, .738, .013, (121, 158, 175))
 
-    # Lavender beanie
-    draw_soft_circle(buf, size, size, cx, size * 0.34, size * 0.08, (176, 164, 224), 0.98)
-    draw_soft_circle(buf, size, size, cx, size * 0.27, size * 0.032, (255, 248, 240), 0.98)
+    ice = (255, 252, 239)
+    for ray in range(6):
+        angle = math.pi * ray / 3
+        x, y = .727 + math.cos(angle) * .106, .297 + math.sin(angle) * .106
+        stroke(.727, .297, x, y, .02, ice)
+        if size >= 32:
+            for branch in (-.72, .72):
+                bx, by = .727 + math.cos(angle) * .076, .297 + math.sin(angle) * .076
+                stroke(bx, by, bx + math.cos(angle + branch) * .027,
+                       by + math.sin(angle + branch) * .027, .012, ice)
+    circle(.251, .278, .025, ice)
+    circle(.753, .55, .028, ice)
 
-    # Tiny slate eyes and carrot nose
-    draw_soft_circle(buf, size, size, cx - size * 0.038, size * 0.415, max(1.2, size * 0.015), (90, 98, 122), 1.0)
-    draw_soft_circle(buf, size, size, cx + size * 0.038, size * 0.415, max(1.2, size * 0.015), (90, 98, 122), 1.0)
-    draw_soft_circle(buf, size, size, cx + size * 0.01, size * 0.44, max(1.3, size * 0.016), (242, 165, 118), 1.0)
-
-    # Floating snow sparkles
-    for sx, sy, sr in [(0.28, 0.28, 0.022), (0.72, 0.30, 0.02), (0.24, 0.50, 0.016), (0.76, 0.52, 0.018)]:
-        draw_soft_circle(buf, size, size, size * sx, size * sy, max(1.2, size * sr), (255, 255, 255), 0.9)
-
-    return encode_png(size, size, buf)
+    return buf
 
 
-def write_ico(path: str, sizes=(16, 32, 48, 64, 128, 256)):
+def render_icon(size: int) -> bytes:
+    return encode_png(size, size, render_icon_pixels(size))
+
+
+def write_installer_bitmap(path: str, width: int, height: int):
+    sidebar = height > width
+    size = 82 if sidebar else 43
+    badge = render_icon_pixels(size)
+    origin_x = (width - size) // 2 if sidebar else width - size - 8
+    origin_y = 72 if sidebar else (height - size) // 2
+    stride = (width * 3 + 3) & ~3
+    pixels = bytearray(stride * height)
+    for y in range(height):
+        for x in range(width):
+            t = y / height
+            palette = (int(235 - t * 15), int(245 - t * 18), int(249 - t * 11))
+            if sidebar and y > height * .77 + math.sin(x / width * 5) * 13:
+                palette = (246, 249, 250)
+            bx, by = x - origin_x, y - origin_y
+            if 0 <= bx < size and 0 <= by < size:
+                offset = (by * size + bx) * 4
+                alpha = badge[offset + 3] / 255
+                palette = tuple(round(badge[offset + i] * alpha + palette[i] * (1 - alpha)) for i in range(3))
+            index = (height - 1 - y) * stride + x * 3
+            pixels[index:index + 3] = bytes(reversed(palette))
+    header = struct.pack('<2sIHHI', b'BM', 54 + len(pixels), 0, 0, 54)
+    info = struct.pack('<IiiHHIIiiII', 40, width, height, 1, 24, 0, len(pixels), 2835, 2835, 0, 0)
+    with open(path, 'wb') as bitmap:
+        bitmap.write(header + info + pixels)
+
+
+def write_ico(path: str, sizes=(16, 20, 24, 32, 40, 48, 64, 128, 256)):
     images = [(s, render_icon(s)) for s in sizes]
     header = struct.pack('<HHH', 0, 1, len(images))
     offset = 6 + 16 * len(images)
@@ -130,7 +174,9 @@ def main():
     with open('build/icon.png', 'wb') as f:
         f.write(render_icon(256))
     write_ico('build/icon.ico')
-    print('Generated build/icon.png and build/icon.ico')
+    write_installer_bitmap('build/installerHeader.bmp', 150, 57)
+    write_installer_bitmap('build/installerSidebar.bmp', 164, 314)
+    print('Generated SnowScape icon and installer artwork')
 
 
 if __name__ == '__main__':

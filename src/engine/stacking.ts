@@ -1,6 +1,8 @@
 import type { SnowmanData } from '../../shared/types';
 import type { SnowballEntity, StackPreview } from './PhysicsWorld';
 
+export const STACK_OVERLAP = 0.78;
+
 export interface SnowmanBoundsLike {
   centerX: number;
   headCenterY: number;
@@ -13,49 +15,33 @@ export function findStackTarget(
   snowmen: readonly SnowmanData[],
   getSnowmanBounds: (sm: SnowmanData) => SnowmanBoundsLike
 ): StackPreview | null {
-  const dx = dragged.body.position.x;
-  const dy = dragged.body.position.y;
+  const { x, y } = dragged.body.position;
+  let best: StackPreview | null = null;
+  let bestDistance = Infinity;
 
-  // 1. Check upgrading an existing 2-tier snowman into a 3-tier snowman
-  for (const sm of snowmen) {
-    if (sm.radii.length >= 3) continue;
-    const b = getSnowmanBounds(sm);
-    if (dragged.radius > b.headRadius * 1.12) continue;
-    if (Math.abs(dx - b.centerX) > b.headRadius * 0.95) continue;
-
-    const snapY = b.headCenterY - b.headRadius * 0.72 - dragged.radius * 0.72;
-    if (dy >= snapY - 34 && dy <= b.headCenterY + 6) {
-      return {
-        targetType: 'snowman',
-        targetId: sm.id,
-        snapX: b.centerX,
-        snapY,
-        targetRadius: dragged.radius
-      };
-    }
+  function consider(targetType: StackPreview['targetType'], targetId: string, cx: number, cy: number, radius: number) {
+    const horizontalLimit = radius * (targetType === 'snowman' ? 0.95 : 0.85);
+    const snapY = cy - (radius + dragged.radius) * STACK_OVERLAP;
+    if (Math.abs(x - cx) > horizontalLimit || y < snapY - 34 || y > cy + 5) return;
+    const distance = Math.hypot(x - cx, (y - snapY) * 0.75);
+    if (distance >= bestDistance) return;
+    bestDistance = distance;
+    best = { targetType, targetId, snapX: cx, snapY, targetRadius: dragged.radius };
   }
 
-  // 2. Check stacking onto another loose snowball to form a 2-tier snowman
-  for (const other of otherBalls) {
-    if (other.id === dragged.id || other.isDragging) continue;
-    const ox = other.body.position.x;
-    const oy = other.body.position.y;
-    if (dragged.radius > other.radius * 1.08) continue;
-    if (Math.abs(dx - ox) > other.radius * 0.85) continue;
-
-    const snapY = oy - other.radius * 0.72 - dragged.radius * 0.72;
-    if (dy >= snapY - 34 && dy <= oy + 4) {
-      return {
-        targetType: 'ball',
-        targetId: other.id,
-        snapX: ox,
-        snapY,
-        targetRadius: dragged.radius
-      };
-    }
+  for (const snowman of snowmen) {
+    if (snowman.radii.length >= 3) continue;
+    const bounds = getSnowmanBounds(snowman);
+    if (dragged.radius > bounds.headRadius * 1.12) continue;
+    consider('snowman', snowman.id, bounds.centerX, bounds.headCenterY, bounds.headRadius);
   }
 
-  return null;
+  for (const ball of otherBalls) {
+    if (ball.id === dragged.id || ball.isDragging || dragged.radius > ball.radius * 1.08) continue;
+    consider('ball', ball.id, ball.body.position.x, ball.body.position.y, ball.radius);
+  }
+
+  return best;
 }
 
 export function createSnowmanFromBalls(
@@ -64,6 +50,7 @@ export function createSnowmanFromBalls(
   x: number,
   screenWidth: number
 ): SnowmanData {
+  const faces = ['classic', 'happy', 'sleepy'] as const;
   return {
     id: `snowman-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     xRatio: Math.max(0.05, Math.min(0.95, x / Math.max(1, screenWidth))),
@@ -73,9 +60,9 @@ export function createSnowmanFromBalls(
     customization: {
       name: '',
       hat: 'none',
-      face: 'classic',
-      outfit: 'scarf',
-      outfitColor: '#E8A8BE',
+      face: faces[Math.floor(Math.random() * faces.length)],
+      outfit: 'none',
+      outfitColor: '#AFCBDA',
       accessory: 'none'
     },
     createdAt: Date.now()

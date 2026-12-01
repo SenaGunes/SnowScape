@@ -1,6 +1,6 @@
 {
   "name": "snowscape",
-  "version": "1.0.0",
+  "version": "1.11.1",
   "description": "SnowScape — Windows 10 ve 11 için interaktif, pastel ve huzurlu masaüstü kış dünyası",
   "main": "dist-electron/electron/main.js",
   "author": "SnowScape Team",
@@ -8,17 +8,13 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build:renderer": "vite build",
-    "build:electron": "tsc -p tsconfig.node.json",
+    "build:electron": "tsc -p tsconfig.node.json && node scripts/build-fullscreen.mjs",
     "build": "npm run build:renderer && npm run build:electron",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "node --experimental-strip-types tests/run-tests.mjs",
+    "test:weather": "npm run build:electron && node --test tests/weather-service.mjs",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder --win nsis portable"
-  },
-  "dependencies": {
-    "matter-js": "^0.20.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/matter-js": "^0.19.7",
@@ -27,6 +23,9 @@
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
+    "matter-js": "^0.20.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "typescript": "^5.6.3",
     "vite": "^5.4.11"
   }
