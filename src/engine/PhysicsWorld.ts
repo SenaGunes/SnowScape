@@ -1,3 +1,6 @@
+import { ballSnowMass, radiusFromSnow } from '../../shared/snowMass.ts';
+import type { SnowCircle } from './snowmanGeometry.ts';
+import { drawPackedSnow } from './packedSnow.ts';
 import Matter from 'matter-js';
 import type { ThemePalette } from '../themes/themes';
 import type { SnowEngine } from './SnowEngine';
@@ -7,6 +10,7 @@ export interface SnowballEntity {
   id: string;
   body: Matter.Body;
   radius: number;
+  mass: number;
   rollAngle: number;
   isDragging: boolean;
   lastX: number;
@@ -26,6 +30,7 @@ const MAX_BALL_RADIUS = 52;
 
 export class PhysicsWorld {
   private engine: Matter.Engine;
+  private sculptures = new Map<string, Matter.Body[]>();
   private balls: SnowballEntity[] = [];
   private floorBody: Matter.Body | null = null;
   private leftWall: Matter.Body | null = null;
@@ -37,6 +42,7 @@ export class PhysicsWorld {
   private dragOffsetY = 0;
   private dragVelX = 0;
   private dragVelY = 0;
+  private timeDebt = 0;
 
   constructor(width: number, height: number) {
     this.engine = Matter.Engine.create({
@@ -90,6 +96,7 @@ export class PhysicsWorld {
       id: `ball-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       body,
       radius: r,
+      mass: ballSnowMass(r),
       rollAngle: 0,
       isDragging: false,
       lastX: clampedX,
@@ -97,11 +104,6 @@ export class PhysicsWorld {
     };
     this.balls.push(entity);
 
-    // Keep maximum active loose snowballs tidy to protect RAM/CPU
-    if (this.balls.length > 14) {
-      const oldest = this.balls.find((b) => !b.isDragging);
-      if (oldest) this.removeBall(oldest.id);
-    }
 
     return entity;
   }
@@ -144,6 +146,33 @@ export class PhysicsWorld {
     Matter.Body.setStatic(ball.body, true);
   }
 
+  public syncSnowmen(sculptures: readonly { id: string; circles: readonly SnowCircle[] }[]): void {
+    if (sculptures.length === 0 && this.sculptures.size === 0) return;
+    const present = new Set<string>();
+    for (const { id, circles } of sculptures) {
+      present.add(id);
+      let bodies = this.sculptures.get(id) ?? [];
+      if (bodies.length !== circles.length || bodies.some((body, i) => body.circleRadius !== circles[i].radius)) {
+        Matter.Composite.remove(this.engine.world, bodies);
+        bodies = circles.map(({ x, y, radius }) => Matter.Bodies.circle(x, y, radius, {
+          isStatic: true, friction: 0.44, restitution: 0.16
+        }));
+        Matter.Composite.add(this.engine.world, bodies);
+        this.sculptures.set(id, bodies);
+      }
+      bodies.forEach((body, i) => {
+        const { x, y } = circles[i];
+        if (body.position.x !== x || body.position.y !== y) Matter.Body.setPosition(body, { x, y });
+      });
+    }
+    for (const [id, bodies] of this.sculptures) {
+      if (!present.has(id)) {
+        Matter.Composite.remove(this.engine.world, bodies);
+        this.sculptures.delete(id);
+      }
+    }
+  }
+
   public moveDrag(
     pointerX: number,
     pointerY: number,
@@ -152,10 +181,26 @@ export class PhysicsWorld {
   ): void {
     if (!this.dragTarget) return;
     const ball = this.dragTarget;
-    const targetX = Math.max(ball.radius + 6, Math.min(this.width - ball.radius - 6, pointerX + this.dragOffsetX));
+    let targetX = Math.max(ball.radius + 6, Math.min(this.width - ball.radius - 6, pointerX + this.dragOffsetX));
     const surfaceY = snowEngine.getSurfaceY(targetX, this.height);
     const maxY = surfaceY - ball.radius * 0.72;
-    const targetY = Math.max(ball.radius + 6, Math.min(maxY, pointerY + this.dragOffsetY));
+    let targetY = Math.max(ball.radius + 6, Math.min(maxY, pointerY + this.dragOffsetY));
+
+    const origin = ball.body.position;
+    const target = { x: targetX, y: targetY };
+    const steps = Math.max(1, Math.ceil(Math.hypot(targetX - origin.x, targetY - origin.y) / 7));
+    for (let step = 1; step <= steps; step++) {
+      const x = origin.x + (target.x - origin.x) * step / steps;
+      const y = origin.y + (target.y - origin.y) * step / steps;
+      const overlaps = (body: Matter.Body, radius: number) =>
+        Math.hypot(x - body.position.x, y - body.position.y) < ball.radius + radius - 1;
+      if (this.balls.some((other) => other !== ball && overlaps(other.body, other.radius)) ||
+          [...this.sculptures.values()].some((bodies) => bodies.some((body) => overlaps(body, body.circleRadius ?? 0)))) {
+        targetX = origin.x + (target.x - origin.x) * (step - 1) / steps;
+        targetY = origin.y + (target.y - origin.y) * (step - 1) / steps;
+        break;
+      }
+    }
 
     const dx = targetX - ball.body.position.x;
     const dy = targetY - ball.body.position.y;
@@ -165,14 +210,17 @@ export class PhysicsWorld {
     Matter.Body.setPosition(ball.body, { x: targetX, y: targetY });
 
     // Grow snowball when rolled along the snowbank!
-    const dist = Math.hypot(dx, dy);
-    const nearGround = targetY >= surfaceY - ball.radius - 16;
+    const dist = Math.abs(dx);
+    const nearGround = targetY >= snowEngine.getSurfaceY(targetX, this.height) - ball.radius - 8;
     if (nearGround && dist > 1.2) {
       ball.rollAngle += dx / Math.max(12, ball.radius);
       if (ball.radius < MAX_BALL_RADIUS) {
-        const scooped = snowEngine.scoopSnow(targetX, ball.radius * 0.9, dist * 0.045);
-        const growth = Math.min(0.45, dist * 0.022 + scooped * 0.04);
-        this.growBall(ball, growth);
+        const samples = Math.ceil(dist / Math.max(6, ball.radius * 0.55));
+        let scooped = 0;
+        for (let i = 1; i <= samples; i++) {
+          scooped += snowEngine.scoopSnow(targetX - dx * (1 - i / samples), ball.radius * 0.78, dist * 0.042 / samples, 8, undefined, ballSnowMass(MAX_BALL_RADIUS) - ball.mass - scooped);
+        }
+        this.growBall(ball, scooped);
       }
       if (Math.random() < 0.32) {
         particles.emit('snow-puff', targetX, surfaceY - 3, 1, ['#FFFFFF', '#EAF4FC']);
@@ -180,31 +228,43 @@ export class PhysicsWorld {
     }
   }
 
-  public endDrag(): SnowballEntity | null {
+  public endDrag(throwBall = true): SnowballEntity | null {
     if (!this.dragTarget) return null;
     const ball = this.dragTarget;
     ball.isDragging = false;
     Matter.Body.setStatic(ball.body, false);
     Matter.Body.setVelocity(ball.body, {
-      x: Math.max(-14, Math.min(14, this.dragVelX)),
-      y: Math.max(-14, Math.min(14, this.dragVelY))
+      x: throwBall ? Math.max(-14, Math.min(14, this.dragVelX)) : 0,
+      y: throwBall ? Math.max(-14, Math.min(14, this.dragVelY)) : 0
     });
     this.dragTarget = null;
     return ball;
   }
 
-  private growBall(ball: SnowballEntity, deltaRadius: number): void {
-    if (deltaRadius <= 0 || ball.radius >= MAX_BALL_RADIUS) return;
-    const nextRadius = Math.min(MAX_BALL_RADIUS, ball.radius + deltaRadius);
+  private growBall(ball: SnowballEntity, mass: number): void {
+    if (mass <= 0 || ball.radius >= MAX_BALL_RADIUS) return;
+    ball.mass += mass;
+    const nextRadius = Math.min(MAX_BALL_RADIUS, radiusFromSnow(ball.mass));
     const ratio = nextRadius / ball.radius;
     Matter.Body.scale(ball.body, ratio, ratio);
     ball.radius = nextRadius;
   }
 
   public update(dt: number, snowEngine: SnowEngine, particles: ParticleSystem): void {
-    const clampedDtMs = Math.min(33, Math.max(8, dt * 1000));
-    Matter.Engine.update(this.engine, clampedDtMs);
+    if (!this.balls.length) {
+      this.timeDebt = 0;
+      return;
+    }
+    const step = 1 / 60;
+    this.timeDebt = Math.min(3 * step, this.timeDebt + Math.max(0, dt));
+    while (this.timeDebt + 1e-8 >= step) {
+      this.timeDebt = Math.max(0, this.timeDebt - step);
+      this.step(step, snowEngine, particles);
+    }
+  }
 
+  private step(dt: number, snowEngine: SnowEngine, particles: ParticleSystem): void {
+    Matter.Engine.update(this.engine, dt * 1000);
     for (const ball of this.balls) {
       if (ball.isDragging) continue;
 
@@ -232,8 +292,8 @@ export class PhysicsWorld {
       if (Math.abs(dx) > 0.4 && bottomY >= surfaceY - 6) {
         ball.rollAngle += dx / Math.max(12, ball.radius);
         if (ball.radius < MAX_BALL_RADIUS) {
-          const scooped = snowEngine.scoopSnow(pos.x, ball.radius * 0.8, Math.abs(dx) * 0.035);
-          this.growBall(ball, Math.abs(dx) * 0.018 + scooped * 0.03);
+          const scooped = snowEngine.scoopSnow(pos.x, ball.radius * 0.8, Math.abs(dx) * 0.035, 8, undefined, ballSnowMass(MAX_BALL_RADIUS) - ball.mass);
+          this.growBall(ball, scooped);
         }
       }
 
@@ -242,7 +302,8 @@ export class PhysicsWorld {
     }
   }
 
-  public draw(ctx: CanvasRenderingContext2D, theme: ThemePalette, stackPreview: StackPreview | null): void {
+  public draw(ctx: CanvasRenderingContext2D, theme: ThemePalette, stackPreview: StackPreview | null, snow: SnowEngine,
+    selectedId?: string | null): void {
     if (stackPreview) {
       ctx.save();
       ctx.strokeStyle = theme.uiAccent;
@@ -260,34 +321,28 @@ export class PhysicsWorld {
       const r = ball.radius;
 
       ctx.save();
-      ctx.translate(x, y);
+      const ground = snow.getSurfaceY(x, this.height);
+      const altitude = Math.max(0, ground - y - r);
+      ctx.globalAlpha = 0.4 * Math.exp(-altitude / 90);
+      const shadow = ctx.createRadialGradient(x, ground + 3, 0, x, ground + 3, r * 1.35);
+      shadow.addColorStop(0, theme.inkStroke);
+      shadow.addColorStop(1, 'transparent');
+      ctx.fillStyle = shadow;
+      ctx.save();
+      ctx.translate(x, ground + 3);
+      ctx.scale(1, 0.23);
+      ctx.translate(-x, -ground - 3);
+      ctx.fillRect(x - r * 1.4, ground - r * 1.4, r * 2.8, r * 2.8);
+      ctx.restore();
+      ctx.globalAlpha = 1;
+      const snap = ball.isDragging && stackPreview ? stackPreview : null;
+      ctx.translate(snap ? x + (snap.snapX - x) * 0.26 : x, snap ? y + (snap.snapY - y) * 0.26 : y);
 
-      // Soft shadow highlight
-      const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.12, 0, 0, r);
-      grad.addColorStop(0, theme.snowHighlight);
-      grad.addColorStop(0.68, theme.snowFill);
-      grad.addColorStop(1, theme.snowShadow);
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Subtle hand-drawn outline
-      ctx.strokeStyle = theme.inkStroke;
-      ctx.globalAlpha = ball.isDragging ? 0.52 : 0.28;
-      ctx.lineWidth = ball.isDragging ? 2 : 1.3;
-      ctx.stroke();
-
-      // Subtle snow texture speckles rotating with rollAngle
-      ctx.rotate(ball.rollAngle);
-      ctx.fillStyle = theme.snowShadow;
-      ctx.globalAlpha = 0.45;
-      ctx.beginPath();
-      ctx.arc(r * 0.32, -r * 0.18, Math.max(1.4, r * 0.07), 0, Math.PI * 2);
-      ctx.arc(-r * 0.28, r * 0.26, Math.max(1.2, r * 0.06), 0, Math.PI * 2);
-      ctx.fill();
-
+      drawPackedSnow(ctx, 0, 0, r, theme, ball.rollAngle);
+      if (ball.id === selectedId) {
+        ctx.strokeStyle = theme.uiAccent; ctx.lineWidth = 1.6; ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.arc(0, 0, r + 4, 0, Math.PI * 2); ctx.stroke();
+      }
       ctx.restore();
     }
   }

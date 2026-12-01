@@ -1,3 +1,6 @@
+import { snowmanCircles } from './snowmanGeometry';
+import { getWinterReward } from '../../shared/winterCollection';
+import { drawPackedSnow } from './packedSnow';
 import type { SnowmanData } from '../../shared/types';
 import type { ThemePalette } from '../themes/themes';
 import type { SnowEngine } from './SnowEngine';
@@ -11,6 +14,7 @@ export interface SnowmanRuntimeAnim {
   clickBounce: number; // 0..1 decaying spring on click
   lookX: number;
   lookY: number;
+  hatSnow: number;
 }
 
 export interface SnowmanBounds {
@@ -23,6 +27,13 @@ export interface SnowmanBounds {
 }
 
 export class SnowmanSystem {
+  private coating = 0;
+  private snowfall = 0;
+  public setSnowfall(dt: number, precipitation: number): void {
+    this.snowfall = dt * precipitation * .019;
+    this.coating = Math.min(1, this.coating + this.snowfall);
+  }
+
   private anims = new Map<string, SnowmanRuntimeAnim>();
 
   private getAnim(id: string): SnowmanRuntimeAnim {
@@ -36,7 +47,8 @@ export class SnowmanSystem {
         mergeSquash: 0,
         clickBounce: 0,
         lookX: 0,
-        lookY: 0
+        lookY: 0,
+        hatSnow: 0
       };
       this.anims.set(id, a);
     }
@@ -57,6 +69,18 @@ export class SnowmanSystem {
     a.waveTimer = 1.4;
   }
 
+  public releaseHatSnow(snowman: SnowmanData, x: number, y: number, bounds: SnowmanBounds): number {
+    if ((snowman.customization.hat === 'none' && !snowman.customization.cosmetics?.hat) ||
+        Math.abs(x - bounds.centerX) > bounds.headRadius * .88 ||
+        y > bounds.headCenterY - bounds.headRadius * .67 ||
+        y < bounds.headCenterY - bounds.headRadius * 2.35) return 0;
+    const anim = this.getAnim(snowman.id);
+    if (anim.hatSnow < .07) return 0;
+    const mass = anim.hatSnow * bounds.headRadius * .75;
+    anim.hatSnow = 0;
+    return mass;
+  }
+
   public getBounds(
     snowman: SnowmanData,
     screenWidth: number,
@@ -64,32 +88,18 @@ export class SnowmanSystem {
     snowEngine: SnowEngine
   ): SnowmanBounds {
     const cx = snowman.xRatio * screenWidth;
-    const groundY = snowEngine.getSurfaceY(cx, screenHeight) - snowman.bottomOffset;
-    const scaled = snowman.radii.map((r) => r * snowman.scale);
-
-    let y = groundY;
-    let headCenterY = groundY;
-    for (let i = 0; i < scaled.length; i++) {
-      const r = scaled[i];
-      if (i === 0) {
-        y = groundY - r * 0.88;
-      } else {
-        const prevR = scaled[i - 1];
-        y -= prevR * 0.72 + r * 0.72;
-      }
-      if (i === scaled.length - 1) {
-        headCenterY = y;
-      }
-    }
-
-    const headRadius = scaled[scaled.length - 1];
+    const groundY = snowEngine.getSurfaceY(cx, screenHeight);
+    const circles = snowmanCircles(snowman, cx, groundY);
+    const head = circles[circles.length - 1];
+    const headCenterY = head.y;
+    const headRadius = head.radius;
     return {
       centerX: cx,
       baseY: groundY,
       topY: headCenterY - headRadius,
       headCenterY,
       headRadius,
-      maxRadius: Math.max(...scaled)
+      maxRadius: Math.max(...circles.map(({ radius }) => radius))
     };
   }
 
@@ -131,6 +141,7 @@ export class SnowmanSystem {
 
     for (const sm of snowmen) {
       const a = this.getAnim(sm.id);
+      a.hatSnow = sm.customization.hat === 'none' && !sm.customization.cosmetics?.hat ? 0 : Math.min(1, a.hatSnow + this.snowfall);
       const b = this.getBounds(sm, screenWidth, screenHeight, snowEngine);
 
       // Natural blinking
@@ -188,13 +199,26 @@ export class SnowmanSystem {
         sm,
         sm.id === selectedId,
         sm.id === hoveredId,
-        screenWidth,
-        screenHeight,
-        snowEngine,
+        this.getBounds(sm, screenWidth, screenHeight, snowEngine),
         theme,
         timeSec
       );
     }
+  }
+
+  public drawPreview(ctx: CanvasRenderingContext2D, snowman: SnowmanData, theme: ThemePalette): void {
+    const sample = { ...snowman, id: 'preview',
+      customization: { ...snowman.customization, name: '' } };
+    const tiers = snowmanCircles(sample, 0, 0);
+    const head = tiers[tiers.length - 1];
+    const broadest = Math.max(...tiers.map(({ radius }) => radius));
+    const fit = Math.min(1.4, 35 / (broadest * 1.75 + sample.scale * 15),
+      62 / (-head.y + head.radius * 2.2), 16 / Math.max(1, tiers[0].radius * .23));
+    ctx.save();
+    ctx.translate(36, 66);
+    ctx.scale(fit, fit);
+    this.drawSnowman(ctx, sample, false, false, { centerX: 0, baseY: 0 }, theme, 0);
+    ctx.restore();
   }
 
   private drawSnowman(
@@ -202,19 +226,29 @@ export class SnowmanSystem {
     sm: SnowmanData,
     isSelected: boolean,
     isHovered: boolean,
-    screenWidth: number,
-    screenHeight: number,
-    snowEngine: SnowEngine,
+    bounds: Pick<SnowmanBounds, 'centerX' | 'baseY'>,
     theme: ThemePalette,
     timeSec: number
   ): void {
     const anim = this.getAnim(sm.id);
-    const bounds = this.getBounds(sm, screenWidth, screenHeight, snowEngine);
+    const cosmetics = sm.customization.cosmetics;
+    const hatReward = getWinterReward(cosmetics?.hat);
+    const outfitReward = getWinterReward(cosmetics?.bow ?? cosmetics?.scarf);
+    const faceReward = getWinterReward(cosmetics?.face);
+    if (hatReward || outfitReward || faceReward) {
+      sm = { ...sm, customization: {
+        ...sm.customization,
+        hat: hatReward ? (hatReward.variant ? 'tophat' : 'beanie') : sm.customization.hat,
+        outfit: outfitReward ? (outfitReward.kind === 'bow' ? 'bowtie' : 'scarf') : sm.customization.outfit,
+        outfitColor: outfitReward?.color ?? sm.customization.outfitColor,
+        face: faceReward ? (faceReward.variant ? 'surprised' : 'happy') : sm.customization.face
+      } };
+    }
     const scaled = sm.radii.map((r) => r * sm.scale);
 
     // Compute squash-and-stretch factor from merge or click bounce
     const springImpulse = Math.max(anim.mergeSquash, anim.clickBounce);
-    const squashWave = springImpulse > 0 ? Math.sin(springImpulse * Math.PI * 3) * springImpulse * 0.14 : 0;
+    const squashWave = springImpulse > 0 ? Math.sin((1 - springImpulse) * Math.PI * 3.4) * springImpulse * 0.18 : 0;
     const scaleX = 1 + squashWave;
     const scaleY = 1 - squashWave;
 
@@ -235,7 +269,7 @@ export class SnowmanSystem {
     // Selection halo
     if (isSelected || isHovered) {
       ctx.strokeStyle = theme.uiAccent;
-      ctx.globalAlpha = isSelected ? 0.65 : 0.35;
+      ctx.globalAlpha = isSelected ? 0.55 : 0.29;
       ctx.lineWidth = 2;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
@@ -246,13 +280,7 @@ export class SnowmanSystem {
     }
 
     // Compute local tier center Y positions relative to bounds.baseY (y=0 at bottom)
-    const centersY: number[] = [];
-    let cy = 0;
-    for (let i = 0; i < scaled.length; i++) {
-      const r = scaled[i];
-      cy = i === 0 ? -r * 0.88 : cy - (scaled[i - 1] * 0.72 + r * 0.72);
-      centersY.push(cy);
-    }
+    const centersY = snowmanCircles(sm, 0, 0).map(({ y }) => y);
 
     // Draw twig arms (behind/beside torso)
     const torsoIdx = scaled.length === 3 ? 1 : 0;
@@ -260,44 +288,80 @@ export class SnowmanSystem {
     const torsoR = scaled[torsoIdx];
     const waveAngle = anim.isWaving ? Math.sin(timeSec * 10) * 0.36 - 0.35 : Math.sin(timeSec * 1.6 + sm.createdAt) * 0.05;
 
-    this.drawArms(ctx, torsoR, torsoY, waveAngle, sm.customization.outfitColor, sm.customization.accessory, sm.customization.outfit, theme, sm.scale);
+    this.drawArms(ctx, torsoR, torsoY, waveAngle, sm.customization.outfitColor, sm.customization.accessory,
+      sm.customization.outfit, theme, sm.scale, sm.customization.accessoryColor ?? sm.customization.outfitColor);
 
     // Draw snow tiers bottom -> top
     for (let i = 0; i < scaled.length; i++) {
       const r = scaled[i];
       const y = centersY[i];
-      const grad = ctx.createRadialGradient(-r * 0.3, y - r * 0.3, r * 0.1, 0, y, r);
-      grad.addColorStop(0, theme.snowHighlight);
-      grad.addColorStop(0.7, theme.snowFill);
-      grad.addColorStop(1, theme.snowShadow);
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, y, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = theme.inkStroke;
-      ctx.globalAlpha = 0.28;
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+      drawPackedSnow(ctx, 0, y, r, theme, i * 0.14);
     }
 
     // Draw torso outfit
     const headIdx = scaled.length - 1;
     const headY = centersY[headIdx];
     const headR = scaled[headIdx];
-    const neckY = (torsoY + headY) * 0.5 + (scaled.length === 2 ? -torsoR * 0.14 : 0);
+    const gap = torsoY - headY;
+    const overlap = (gap * gap + torsoR * torsoR - headR * headR) / (2 * gap);
+    const neckY = torsoY - Math.min(torsoR * .92, Math.max(torsoR * .39, overlap));
     this.drawOutfit(ctx, sm, torsoY, torsoR, neckY, headR, theme);
 
     // Draw head expression
     this.drawFace(ctx, sm, headY, headR, anim, theme);
 
     // Draw hat
-    this.drawHat(ctx, sm.customization.hat, sm.customization.outfitColor, headY, headR, theme);
+    this.drawHat(ctx, sm.customization.hat, hatReward?.color ?? sm.customization.outfitColor, headY, headR, theme);
+    const glasses = getWinterReward(cosmetics?.glasses);
+    const muffs = getWinterReward(cosmetics?.earmuffs);
+    const pattern = getWinterReward(cosmetics?.pattern);
+    if (muffs) {
+      ctx.strokeStyle = muffs.color; ctx.lineWidth = headR * .13;
+      ctx.beginPath(); ctx.ellipse(0, headY, headR * .95, headR * .87, 0, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+      ctx.fillStyle = muffs.color;
+      for (const sign of [-1,1]) {
+        ctx.beginPath(); ctx.ellipse(sign * headR * .91, headY - headR * .10, headR * .20, headR * .31, 0, 0, 2 * Math.PI); ctx.fill();
+      }
+    }
+    if (glasses) {
+      const y = headY - headR * .16 + anim.lookY;
+      ctx.strokeStyle = glasses.color; ctx.lineWidth = 1.45 * sm.scale;
+      for (const x of [-headR * .34 + anim.lookX, headR * .34 + anim.lookX]) {
+        ctx.beginPath(); ctx.ellipse(x, y, headR * .25, headR * .22, 0, 0, 2 * Math.PI); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.moveTo(anim.lookX - headR * .09, y); ctx.quadraticCurveTo(anim.lookX,y - 2,anim.lookX + headR * .09,y); ctx.stroke();
+    }
+    if (pattern) {
+      ctx.fillStyle = pattern.color;
+      for (const x of [-.55,-.31,.31,.55]) {
+        ctx.save(); ctx.translate(x * torsoR, torsoY + torsoR * .14);
+        if (pattern.variant) ctx.rotate(Math.PI / 4);
+        ctx.beginPath(); ctx.roundRect(-1.8 * sm.scale, -1.8 * sm.scale, 3.6 * sm.scale, 3.6 * sm.scale, pattern.variant ? 0 : 1.8 * sm.scale); ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    if (timeSec > 0 && this.coating > .02) {
+      ctx.save();
+      ctx.globalAlpha *= this.coating * .77;
+      ctx.fillStyle = theme.snowHighlight;
+      for (const offset of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(offset * torsoR * .62, torsoY - torsoR * .58, torsoR * .23, 1.8 * sm.scale,
+          offset * .48, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (sm.customization.hat !== 'none') {
+        ctx.globalAlpha = anim.hatSnow * .77;
+        ctx.beginPath();
+        ctx.ellipse(0, headY - headR * 1.59, headR * .33, 1.6 * sm.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // Draw held accessory (broom, cocoa, flower, gift)
-    this.drawAccessory(ctx, sm.customization.accessory, torsoY, torsoR, waveAngle, theme, sm.scale);
+    this.drawAccessory(ctx, sm.customization.accessory, torsoY, torsoR, waveAngle, theme, sm.scale, sm.customization.accessoryColor);
 
     // Name pill tag if named (or subtle hover hint)
     if (sm.customization.name.trim()) {
@@ -332,7 +396,8 @@ export class SnowmanSystem {
     accessory: string,
     outfit: string,
     theme: ThemePalette,
-    scale: number
+    scale: number,
+    mittenColor: string
   ): void {
     const armLen = Math.max(18, torsoR * 0.95);
     const sleeveColor = outfit === 'coat' || outfit === 'sweater' ? outfitColor : outfit === 'tuxedo' ? '#494E66' : null;
@@ -355,7 +420,7 @@ export class SnowmanSystem {
       ctx.stroke();
     }
     if (accessory === 'mittens') {
-      ctx.fillStyle = outfitColor;
+      ctx.fillStyle = mittenColor;
       ctx.beginPath();
       ctx.arc(-armLen, -armLen * 0.28, 5.2 * scale, 0, Math.PI * 2);
       ctx.fill();
@@ -383,7 +448,7 @@ export class SnowmanSystem {
       ctx.stroke();
     }
     if (accessory === 'mittens') {
-      ctx.fillStyle = outfitColor;
+      ctx.fillStyle = mittenColor;
       ctx.beginPath();
       ctx.arc(armLen, -armLen * 0.35, 5.2 * scale, 0, Math.PI * 2);
       ctx.fill();
@@ -407,8 +472,8 @@ export class SnowmanSystem {
     const s = sm.scale;
 
     // Classic coal buttons when no full-coverage coat/sweater
-    if (outfit === 'none' || outfit === 'scarf' || outfit === 'bowtie') {
-      ctx.fillStyle = theme.inkStroke;
+    if (outfit === 'none' || outfit === 'scarf' || outfit === 'winter-scarf' || outfit === 'bowtie') {
+      ctx.fillStyle = sm.customization.buttonColor ?? theme.inkStroke;
       for (const dy of [-torsoR * 0.22, torsoR * 0.14, torsoR * 0.48]) {
         ctx.beginPath();
         ctx.arc(0, torsoY + dy, 2.6 * s, 0, Math.PI * 2);
@@ -416,8 +481,8 @@ export class SnowmanSystem {
       }
     }
 
-    if (outfit === 'scarf') {
-      ctx.fillStyle = outfitColor;
+    if (outfit === 'scarf' || outfit === 'winter-scarf') {
+      ctx.fillStyle = outfit === 'winter-scarf' ? '#ABC9DF' : outfitColor;
       ctx.strokeStyle = theme.inkStroke;
       ctx.lineWidth = 1.1;
       // Neck wrap
@@ -430,6 +495,21 @@ export class SnowmanSystem {
       ctx.roundRect(headR * 0.2, neckY + 2 * s, 8.5 * s, torsoR * 0.72, 4 * s);
       ctx.fill();
       ctx.stroke();
+      this.drawKnit(ctx, -headR * 0.64, neckY - 2 * s, headR * 1.28, 5 * s, 2.8 * s);
+      this.drawKnit(ctx, headR * 0.2 + s, neckY + 4 * s, 6 * s, torsoR * 0.56, 2.4 * s);
+      if (outfit === 'winter-scarf') {
+        ctx.strokeStyle = '#EEF6FA';
+        ctx.lineWidth = 1.35 * s;
+        ctx.beginPath();
+        ctx.moveTo(-headR * .74, neckY + 2.4 * s);
+        ctx.lineTo(headR * .76, neckY + 2.4 * s);
+        for (let i = 0; i < 3; i++) {
+          const fringe = headR * .20 + (1.6 + i * 2.2) * s;
+          ctx.moveTo(fringe, neckY + torsoR * .69);
+          ctx.lineTo(fringe, neckY + torsoR * .72 + 3 * s);
+        }
+        ctx.stroke();
+      }
     } else if (outfit === 'sweater') {
       ctx.fillStyle = outfitColor;
       ctx.strokeStyle = theme.inkStroke;
@@ -438,6 +518,10 @@ export class SnowmanSystem {
       ctx.ellipse(0, torsoY + torsoR * 0.06, torsoR * 0.92, torsoR * 0.78, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.save();
+      ctx.clip();
+      this.drawKnit(ctx, -torsoR * 0.88, torsoY - torsoR * 0.64, torsoR * 1.76, torsoR * 1.4, 3.6 * s);
+      ctx.restore();
       // Cozy knit stripe
       ctx.strokeStyle = '#FFFDF9';
       ctx.globalAlpha = 0.65;
@@ -448,6 +532,8 @@ export class SnowmanSystem {
       ctx.stroke();
       ctx.globalAlpha = 1;
     } else if (outfit === 'coat') {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(0, torsoY, torsoR * .98, 0, 2 * Math.PI); ctx.clip();
       ctx.fillStyle = outfitColor;
       ctx.strokeStyle = theme.inkStroke;
       ctx.lineWidth = 1.2;
@@ -455,12 +541,13 @@ export class SnowmanSystem {
       ctx.roundRect(-torsoR * 0.88, torsoY - torsoR * 0.62, torsoR * 1.76, torsoR * 1.4, 10 * s);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
       // Fluffy collar + buttons
       ctx.fillStyle = '#FFFDF8';
       ctx.beginPath();
       ctx.roundRect(-headR * 0.7, neckY - 4 * s, headR * 1.4, 7 * s, 3.5 * s);
       ctx.fill();
-      ctx.fillStyle = theme.inkStroke;
+      ctx.fillStyle = sm.customization.buttonColor ?? theme.inkStroke;
       for (const dy of [-torsoR * 0.15, torsoR * 0.25]) {
         ctx.beginPath();
         ctx.arc(0, torsoY + dy, 2.5 * s, 0, Math.PI * 2);
@@ -514,6 +601,24 @@ export class SnowmanSystem {
       ctx.closePath();
       ctx.fill();
     }
+  }
+
+  private drawKnit(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, stitch: number): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,253,244,0.58)';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    for (let row = 0; row * stitch < h; row++) {
+      for (let col = 0; col * stitch < w; col++) {
+        const px = x + col * stitch;
+        const py = y + row * stitch;
+        ctx.moveTo(px, py);
+        ctx.quadraticCurveTo(px + stitch * 0.15, py + stitch * 0.55, px + stitch * 0.43, py + stitch * 0.68);
+        ctx.quadraticCurveTo(px + stitch * 0.75, py + stitch * 0.55, px + stitch * 0.88, py);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawFace(
@@ -639,8 +744,8 @@ export class SnowmanSystem {
     ctx.strokeStyle = theme.inkStroke;
     ctx.lineWidth = 1.3;
 
-    if (hat === 'beanie') {
-      ctx.fillStyle = color;
+    if (hat === 'beanie' || hat === 'frost-cap') {
+      ctx.fillStyle = hat === 'frost-cap' ? '#9BBCCF' : color;
       ctx.beginPath();
       ctx.arc(0, topY + 2, headR * 0.92, Math.PI, 0);
       ctx.closePath();
@@ -657,6 +762,17 @@ export class SnowmanSystem {
       ctx.arc(0, topY - headR * 0.92, headR * 0.26, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      if (hat === 'frost-cap') {
+        ctx.strokeStyle = '#E4F0F5';
+        ctx.lineWidth = 1.1;
+        for (const offset of [-.40, 0, .40]) {
+          ctx.beginPath();
+          ctx.moveTo(headR * offset, topY - headR * .61);
+          ctx.lineTo(headR * (offset + .12), topY - headR * .38);
+          ctx.lineTo(headR * offset, topY - headR * .16);
+          ctx.stroke();
+        }
+      }
     } else if (hat === 'santa') {
       ctx.fillStyle = '#E58B9A'; // Soft pastel berry-red
       ctx.beginPath();
@@ -704,38 +820,41 @@ export class SnowmanSystem {
     torsoR: number,
     waveAngle: number,
     theme: ThemePalette,
-    scale: number
+    scale: number,
+    accent?: string
   ): void {
     if (accessory === 'none' || accessory === 'mittens') return;
 
-    const handX = torsoR * 0.85 + Math.cos(waveAngle) * torsoR * 0.95;
-    const handY = torsoY - torsoR * 0.12 + Math.sin(waveAngle) * torsoR * 0.95 - torsoR * 0.25;
+    const arm = Math.max(18, torsoR * .95);
+    const handX = torsoR * .85 + arm * (Math.cos(waveAngle) + .35 * Math.sin(waveAngle));
+    const handY = torsoY - torsoR * .12 + arm * (Math.sin(waveAngle) - .35 * Math.cos(waveAngle));
 
     ctx.save();
     ctx.strokeStyle = theme.inkStroke;
     ctx.lineWidth = 1.2;
 
     if (accessory === 'broom') {
-      const bx = -torsoR * 1.38;
+      const bx = -torsoR * .85 - arm * (Math.cos(.35) + .28 * Math.sin(.35));
+      const hand = torsoY - torsoR * .12 + arm * (Math.sin(.35) - .28 * Math.cos(.35));
       ctx.strokeStyle = '#9D826E';
       ctx.lineWidth = 2.6 * scale;
       ctx.beginPath();
-      ctx.moveTo(bx, torsoY - torsoR * 1.15);
-      ctx.lineTo(bx - 4 * scale, torsoY + torsoR * 0.9);
+      ctx.moveTo(bx + 1.5 * scale, hand - torsoR * .93);
+      ctx.lineTo(bx - 1.5 * scale, hand + torsoR * .85);
       ctx.stroke();
 
-      ctx.fillStyle = '#E5CAA3';
+      ctx.fillStyle = accent ?? '#E5CAA3';
       ctx.strokeStyle = theme.inkStroke;
       ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.moveTo(bx - 1 * scale, torsoY - torsoR * 0.9);
-      ctx.lineTo(bx - 9 * scale, torsoY - torsoR * 1.48);
-      ctx.lineTo(bx + 8 * scale, torsoY - torsoR * 1.45);
+      ctx.moveTo(bx + 1.5 * scale, hand - torsoR * .82);
+      ctx.lineTo(bx - 7 * scale, hand - torsoR * 1.43);
+      ctx.lineTo(bx + 10 * scale, hand - torsoR * 1.39);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
     } else if (accessory === 'cocoa') {
-      ctx.fillStyle = '#F2C1CF';
+      ctx.fillStyle = accent ?? '#F2C1CF';
       ctx.beginPath();
       ctx.roundRect(handX - 5 * scale, handY - 4 * scale, 10 * scale, 10 * scale, 2.5 * scale);
       ctx.fill();
@@ -750,7 +869,7 @@ export class SnowmanSystem {
       ctx.lineTo(handX + 3 * scale, handY - 8 * scale);
       ctx.stroke();
 
-      ctx.fillStyle = '#F7C4D6';
+      ctx.fillStyle = accent ?? '#F7C4D6';
       for (let i = 0; i < 5; i++) {
         const ang = (i / 5) * Math.PI * 2;
         ctx.beginPath();
@@ -767,10 +886,46 @@ export class SnowmanSystem {
       ctx.beginPath();
       ctx.arc(handX + 3 * scale, handY - 9 * scale, 2.3 * scale, 0, Math.PI * 2);
       ctx.fill();
+    } else if (accessory === 'lantern' || accessory === 'pine-sprig') {
+      ctx.translate(handX, handY);
+      ctx.scale(scale, scale);
+      if (accessory === 'lantern') {
+        const glow = ctx.createRadialGradient(0, 3, 1, 0, 3, 12);
+        glow.addColorStop(0, 'rgba(255,216,131,.48)');
+        glow.addColorStop(1, 'rgba(255,216,131,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(-12, -9, 24, 24);
+        ctx.fillStyle = accent ?? '#EAC687';
+        ctx.strokeStyle = '#8B8176';
+        ctx.beginPath();
+        ctx.roundRect(-4.5, -1, 9, 10, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, -1, 3.0, Math.PI, 0);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, 8);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = accent ?? '#7D9F91';
+        ctx.beginPath();
+        ctx.moveTo(-1, 4);
+        ctx.quadraticCurveTo(3, -1, 6, -11);
+        for (const [x, y] of [[2,-1],[4,-5],[5,-8]]) {
+          ctx.moveTo(x - 4, y - 3);
+          ctx.lineTo(x, y);
+          ctx.lineTo(x + 4, y - 2);
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#F5EEE6';
+        ctx.beginPath();
+        ctx.arc(3.5, -5.5, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (accessory === 'gift') {
-      const gx = -torsoR * 1.3;
-      const gy = torsoY + torsoR * 0.35;
-      ctx.fillStyle = '#EBB3C5';
+      const gx = handX;
+      const gy = handY + 3 * scale;
+      ctx.fillStyle = accent ?? '#EBB3C5';
       ctx.beginPath();
       ctx.roundRect(gx - 8 * scale, gy - 7 * scale, 16 * scale, 14 * scale, 3 * scale);
       ctx.fill();

@@ -5,11 +5,10 @@ import path from 'node:path';
 const VITE_PORT = 5173;
 const VITE_URL = `http://localhost:${VITE_PORT}`;
 
-function spawnNodeScript(scriptRelPath, args = [], extraEnv = {}) {
-  const absScript = path.join(process.cwd(), scriptRelPath);
+function spawnProcess(command, args, extraEnv = {}) {
   const cleanEnv = { ...process.env, ...extraEnv };
   delete cleanEnv.ELECTRON_RUN_AS_NODE;
-  return spawn(process.execPath, [absScript, ...args], {
+  return spawn(command, args, {
     stdio: 'inherit',
     env: cleanEnv
   });
@@ -35,35 +34,53 @@ function waitForServer(url, timeoutMs = 30000) {
   });
 }
 
+function spawnNodeScript(script, args) {
+  return spawnProcess(process.execPath, [path.resolve(script), ...args]);
+}
+
 async function main() {
   console.log('[SnowScape] Electron TypeScript derleniyor...');
   const tsc = spawnNodeScript('node_modules/typescript/bin/tsc', ['-p', 'tsconfig.node.json']);
   await new Promise((resolve, reject) => {
     tsc.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`tsc exited with ${code}`))));
   });
+  const probe = spawnNodeScript('scripts/build-fullscreen.mjs', []);
+  await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`fullscreen probe build exited with ${code}`))));
+  });
 
   console.log('[SnowScape] Vite geliştirme sunucusu başlatılıyor...');
   const viteProc = spawnNodeScript('node_modules/vite/bin/vite.js', ['--port', String(VITE_PORT)]);
 
-  await waitForServer(VITE_URL);
-  console.log('[SnowScape] Electron başlatılıyor...');
-
-  const electronProc = spawnNodeScript('node_modules/electron/cli.js', ['.'], {
-    VITE_DEV_SERVER_URL: VITE_URL
-  });
-
-  const cleanup = () => {
-    if (!viteProc.killed) viteProc.kill();
-    if (!electronProc.killed) electronProc.kill();
-    process.exit(0);
+  let electronProc;
+  const stopChildren = () => {
+    if (viteProc.exitCode === null) viteProc.kill();
+    if (electronProc && electronProc.exitCode === null) electronProc.kill();
   };
-
-  electronProc.on('exit', cleanup);
-  process.on('SIGINT', cleanup);
-  process.on('SIGTERM', cleanup);
+  process.once('SIGINT', stopChildren);
+  process.once('SIGTERM', stopChildren);
+  try {
+    await waitForServer(VITE_URL);
+    console.log('[SnowScape] Electron başlatılıyor...');
+    const electronBinary = process.platform === 'win32'
+      ? path.resolve('node_modules/electron/dist/electron.exe')
+      : (await import('electron')).default;
+    electronProc = spawnProcess(electronBinary, ['.', ...process.argv.slice(2)], { VITE_DEV_SERVER_URL: VITE_URL });
+    await new Promise((resolve, reject) => {
+      electronProc.once('error', reject);
+      electronProc.once('exit', (code) => {
+        if (code && code !== 0) reject(new Error(`Electron exited with ${code}`));
+        else resolve();
+      });
+    });
+  } finally {
+    stopChildren();
+  }
 }
 
 main().catch((err) => {
   console.error('[SnowScape] Başlatma hatası:', err);
   process.exit(1);
 });
+
