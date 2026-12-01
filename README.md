@@ -1,73 +1,128 @@
+<p align="center"><img src="build/icon.png" width="88" height="88" alt="SnowScape app logo"></p>
+
 # SnowScape
 
-SnowScape, Windows 10 ve 11 için etkileşimli bir masaüstü kış dünyasıdır. Şeffaf pencere birincil ekranın çalışma alanına yerleşir. Karla, karakterlerle ve kontrol panelleriyle etkileşime geçebilirsiniz. Boş alanlar, tıklamaları Windows’a geçirir.
+**Your little winter world.**
 
-## v1.11.0 özellikleri
+![v1.11.1 public beta candidate](https://img.shields.io/badge/v1.11.1-Public%20Beta%20candidate-7B83AA)
+![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-6486A6)
+![Electron, React and TypeScript](https://img.shields.io/badge/Stack-Electron%20%2B%20React%20%2B%20TypeScript-526F82)
 
-SnowScape ilk açılışta kısa bir karşılama kartı gösterir. **Kış dünyasını keşfet** düğmesiyle gerçek kontrolleri bir deneme sahnesinde kullanabilirsin. **Şimdilik atla** ile doğrudan masaüstüne dönersin. Rehbere daha sonra **Ayarlar → Sistem → Yardım ve Kullanım Rehberi** bölümünden ulaşabilirsin. Deneme hediyeleri, süsler ve ayarlar kişisel kayıtlarına aktarılmaz. Mevcut profiller rehberi ayarlardan isteğe bağlı olarak açabilir.
+[Türkçe](README_TR.md) · [GitHub repository](https://github.com/SenaGunes/SnowScape) · [Release history](CHANGELOG.md) · [Test report](TEST_REPORT.md)
 
-- Masaüstünün altında katmanlı karlı tepeler, asimetrik orman kümeleri, yaşayan ahşap evler, doğal köy meydanı ve demiryolu. Beş tema, sahne opaklığı ve özel arka plan desteği.
-- Ön ve arka plan kar yağışı, düzensiz kar örtüsü, yoğun kar bölgelerine sırayla giden ve kullanılabilir yığınlar oluşturan küreme araçları.
-- Zeminden kar alarak büyüyen, yuvarlanabilen kar topları. İki veya üç topla kardan adam oluşturma, taşıma ve kişiselleştirme.
-- Şapka, yüz, kıyafet ve aksesuar seçenekleri için sahnedeki karakterden üretilen 20 görsel kart.
-- Yaşayan köyde bağımsız pencere ışıkları, rüzgâra duyarlı baca dumanı, veranda, odunluk, posta kutusu, bahçe, kuş evi ve yemlik ayrıntıları.
-- Meydanın önüne düşen Noel Baba hediyeleri ağaç süsleri, mevcut kardan adam ödülleri ve kar rezervi kazandırır.
-- **Ağaç süsleri** panelinden bir süs seçip çamın işaretli bir dalına tıklayın veya süsü dala sürükleyin. Altı türden toplam 12 süs ve yerleşimleri kaydedilir. Ağaç dolduğunda sıcak ışıklar yanar.
-- Sağ alttaki çam, hediye ve ayar simgeleri ilgili panelleri açar. Ağaç tamamlanınca yeni hediyeler **Kış koleksiyonu** için kardan adam, köy, hayvan, araç ve ağaç stilleri verir. Bir kilidi açık karta tıklayarak öğeyi kullanabilir veya tekrar tıklayarak kaldırabilirsiniz. Hayvan seçimi sonraki gelişe uygulanır.
-- İlk 28 tasarım toplandığında 28 alternatif renk ve desen açılır. Çekiliş ağırlıkları yaygın %45, nadir %30, epik %20, efsanevi %5’tir. Bir sınıftaki ödüller bitince ağırlıklar elde kalmış sınıflar arasında paylaşılır.
-- Gevşek bir kar topuna sağ tıklayın ve **Kar topunu sil** seçeneğine basın. Topun karı zemine döner.
-- Canlı dünyada mevcut Noel Baba, tren ve hediyelere ek olarak dallara konan küçük kuşlar ile zemine basıp iz bırakan tavşan ve geyikler bulunur.
-- Görünüm, Kar ve Fizik, Çevre ve Canlı Dünya, Ses ve Sistem kategorileri. Sistem tepsisi kontrolleri ve üç performans profili.
+SnowScape brings a pastel winter village to the bottom of your Windows desktop. Watch snow collect on roofs and branches, roll it into a snowman, or decorate the village tree with gifts from Santa’s sleigh. The transparent overlay passes clicks through empty areas so the desktop and taskbar stay usable.
 
-Bir çam ağacına tıklayarak veya kısa bir hareketle sürükleyerek dallardaki karı zemine düşürebilirsiniz. Ağacın altındaki kardan kar topu oluşturabilir veya kontrol çubuğundan 3 rezerv birimiyle yeni bir top bırakabilirsiniz.
+## Features
 
-Küreme araçları yoğun kar bölgelerine sırayla gider. Bir aracın rotasında kardan adam veya kar topu varsa araç geri çekilebilir ve başka bir çıkış kullanabilir. Hediye kutuları araçların rotasını engellemez.
+- **Snow you can shape.** Layered snowfall, irregular drifts, snow that falls from branches and roofs, and autonomous plows that clear dense areas and leave usable piles.
+- **Snowmen with personality.** Roll and stack snowballs, then choose facial expressions, outfits, colors, and accessories.
+- **A living village.** A square, forest, and railway frame animated wildlife, a passing train, and occasional visits from Santa and his sleigh.
+- **Gifts and collectibles.** Open surprise gifts, decorate the plaza tree, and unlock persistent rewards across four rarity tiers.
+- **Weather and atmosphere.** Local temperature and conditions in the dock, optional ambient sound, and two scene modes. Classic Winter keeps your own snow settings. Live Weather adjusts new snowfall and wind using the forecast.
+- **Windows controls.** A compact dock, system tray controls, optional fullscreen auto-pause, and three performance profiles. Settings, snowmen, ornaments, and collection progress are stored locally.
+- **First-run welcome.** An optional **19-step interactive guide** teaches real controls in a separate practice session. Practice snowballs, gifts, settings, and rewards do not affect the player's actual save or collection.
 
-**Kar ve Fizik** ayarlarından fare etkisini ve kar süpürmeyi ayrı ayrı açabilirsiniz. Fare etkisi yakındaki taneleri savurur ve kardan adamın şapkasına tıklayınca biriken karı zemine bırakır. Zemindeki karı bir yöne taşımak için Shift tuşuna basarak kar örtüsünü sürükleyin. **Ses** kategorisindeki isteğe bağlı ortam sesleri varsayılan olarak kapalıdır.
+## Screenshots
 
-## Kurulum
+*Captured in SnowScape v1.11.0 Portable for Windows x64 using a separate demo profile.*
 
-Windows x64 için sürüm çıktıları `release/` dizinindedir.
+![Decorated plaza tree, two snowmen, snowplow, and rabbit in the falling snow](docs/assets/screenshots/01-hero.png)
 
-- `SnowScape-Setup-1.11.0-x64.exe` ile kurulum yapılır.
-- `SnowScape-Portable-1.11.0-x64.exe` doğrudan çalıştırılır.
-- `release/SHA256SUMS.txt` iki çalıştırıcının SHA-256 özetini içerir.
+| Snow and collecting | Village and events | Weather and onboarding |
+| --- | --- | --- |
+| [![A small snowball aligned above a larger ball after rolling](docs/assets/screenshots/02-snowman-building.png)](docs/assets/screenshots/02-snowman-building.png)<br>**Building a snowman** | [![Snow-covered homes, café and forest with a rabbit and an active plow](docs/assets/screenshots/04-living-village.png)](docs/assets/screenshots/04-living-village.png)<br>**Living village** | [![Helsinki weather details and live temperature in the dock](docs/assets/screenshots/08-live-weather.png)](docs/assets/screenshots/08-live-weather.png)<br>**Live weather** |
+| [![Outfit cards beside a snowman in a mauve sweater](docs/assets/screenshots/03-winter-fashion.png)](docs/assets/screenshots/03-winter-fashion.png)<br>**Winter fashion** | [![Santa and two reindeer flying while wrapped gifts fall toward the village](docs/assets/screenshots/05-santa-gifts.png)](docs/assets/screenshots/05-santa-gifts.png)<br>**Santa’s gifts** | [![SnowScape logo and first-run welcome card](docs/assets/screenshots/09-welcome.png)](docs/assets/screenshots/09-welcome.png)<br>**First launch** |
+| [![Unlocked winter collection cards beside a customized snowman](docs/assets/screenshots/07-collection.png)](docs/assets/screenshots/07-collection.png)<br>**Winter collection** | [![Fully decorated and illuminated plaza fir between two snowmen](docs/assets/screenshots/06-christmas-tree.png)](docs/assets/screenshots/06-christmas-tree.png)<br>**Decorated plaza tree** | [![Snowball growth tutorial with the highlighted practice snowball](docs/assets/screenshots/10-interactive-guide.png)](docs/assets/screenshots/10-interactive-guide.png)<br>**Interactive guide** |
 
-Ayarlar, kardan adamlar, kar rezervi ve koleksiyonlar Electron kullanıcı verisi dizinindeki `snowscape-state.json` dosyasında tutulur. Önceki geçerli kayıt aynı dizinde `snowscape-state.json.bak` olarak saklanır. Önceden kaydedilmiş sahne opaklığı yüklenir. Yeni profiller yüzde 72 opaklıkla açılır ve Görünüm kategorisinden ayarlanabilir. Özel arka plan yalnızca SnowScape içinde gösterilir.
+Weather data in the screenshot is provided by [Open-Meteo](https://open-meteo.com/).
 
-**Sistem** kategorisinden Düşük (30 FPS), Dengeli (60 FPS) veya daha yoğun kar ve efektler sunan Yüksek (60 FPS hedefi) profili seçilir. **Tam ekranda otomatik duraklat** isteğe bağlıdır ve varsayılan olarak kapalıdır.
+## Demo video
 
-v1.10.1, orman katmanlarını ve çok az değişen kar yüzeyini önbellekten tekrar kullanır. Gerçek kare hızı Windows masaüstü birleştirmesine, ekran yenileme hızına ve sahne yüküne bağlıdır. Karşılaştırmalı sonuçlar [test raporunda](TEST_REPORT.md) yer alır.
+*The footage was recorded in v1.11.0. The closing card identifies v1.11.1.*
 
-**Canlı hava durumu** için sağ alttaki sıcaklığa tıklayın. Şehir ve ilçe arayın veya Windows konumunu bir kez kullanmaya izin verin. Klasik Kış varsayılan sahne modudur. Gösterge iki modda da çalışır. Yalnızca Canlı Hava Durumu, yeni kar yağışını ve rüzgârı gerçek veriye göre değiştirir.
+[![Animated trailer preview showing SnowScape’s winter village, snowman customization, and Santa’s sleigh](docs/assets/demo/snowscape-v1.11.1-trailer-preview.gif)](docs/assets/demo/snowscape-v1.11.1-trailer.mp4)
 
-Son alınan hava verisi ve konum tercihi yerel olarak saklanır. İnternet kesilince son değer eski veri etiketiyle gösterilir. Son hava verisi bir saati geçtiğinde sahnede klasik ayarlara dönülür. Kullanıcı bir konum seçmeden periyodik sorgu başlamaz. Windows konumundan kullanılan yaklaşık koordinatlar hava durumu için Open-Meteo’ya gönderilir. Ücretsiz API ticari olmayan kullanım içindir. [Open-Meteo koşulları](https://open-meteo.com/en/terms) · [Kaynak bildirimleri](THIRD_PARTY_NOTICES.md)
+[Watch or download the 30-second trailer (1080p MP4)](docs/assets/demo/snowscape-v1.11.1-trailer.mp4) · [Thumbnail](docs/assets/demo/trailer-thumbnail.png) · [Production notes](docs/assets/demo/production-report.md)
 
-Karşılama ve rehber tercihi ayrı `onboarding.json` dosyasında saklanır. Rehber sırasında konum seçiminin nerede yapıldığı gösterilir. Arama ve Windows konum izni normal sahneye döndüğünde kullanılabilir.
+## Download and install
 
-[Kurulum ve kullanım kılavuzu](KULLANIM.md) · [Test raporu](TEST_REPORT.md) · [Üçüncü taraf lisansları](THIRD_PARTY_NOTICES.md)
+**v1.11.1 is a public beta candidate.** The Windows x64 executables have been built locally. Public downloads are pending. [GitHub Releases](https://github.com/SenaGunes/SnowScape/releases)
 
-![SnowScape v1.10.0 sıcaklık ve hava durumu ayrıntıları](artifacts/snowscape-1.10.0-weather.png)
+| Package | How to run |
+| --- | --- |
+| **Setup** | Open `SnowScape-Setup-1.11.1-x64.exe` and follow the installation wizard. |
+| **Portable** | Run `SnowScape-Portable-1.11.1-x64.exe` directly. Settings and progress still use the Windows user profile. |
 
-## Geliştirme ve doğrulama
+Both local executables are unsigned. A source build places the packages in `release/`. [Setup and usage guide in Turkish](KULLANIM.md)
 
-Geliştirme için Node.js 22.13+ ve Windows x64 kullanın. Tam ekran algılama aracı Windows’un yerleşik .NET Framework C# derleyicisiyle hazırlanır.
+## How to play
 
-```bash
+The current app interface is in Turkish. These are the labels you’ll see.
+
+| To… | Do this |
+| --- | --- |
+| Try the guide | Choose **Kış dünyasını keşfet** on first launch. Replay it under **Ayarlar → Sistem → Yardım ve Kullanım Rehberi**. |
+| Build a snowman | Click **+ Kar Topu** or scoop from the snowbank. Drag a ball across the snow to grow it, then drop it on another ball. Click the snowman to customize it. Right-click a loose ball to remove it and return its snow to the ground. |
+| Interact with the village | Click or gently drag a tree to shake off snow. Click a roof to release its snow. Open a landed gift, select an ornament in **Ağaç süsleri**, then click a marked branch or drag the ornament onto it. |
+| Use rewards | Open **Kış koleksiyonu** and select an unlocked item. Select it again to unequip it. |
+| Change weather or performance | Click the temperature to choose a city with an optional district, or explicitly request Windows location. Set performance under **Ayarlar → Sistem**. Use the dock or tray to pause. |
+
+## Technology and architecture
+
+Electron and TypeScript provide the Windows shell. React and Vite power the UI, Canvas 2D renders the scene, Matter.js handles snowball physics, and the Web Audio API provides optional sound. Electron Builder produces the NSIS Setup and Portable executables.
+
+| Layer | Responsibility |
+| --- | --- |
+| [Electron main and preload](electron/) | Transparent desktop window, click-through, system tray, IPC, local saves and weather service |
+| [React UI](src/components/) | Dock, settings, customization, collections and the first-run guide |
+| [Canvas simulation](src/engine/) | Snow, collisions, plows, lighting, terrain and animated village |
+| [Shared modules](shared/) | Data types, reward rules, performance profiles and guide steps |
+
+## Build and test from source
+
+Use Windows x64 and Node.js 22.13 or later. The fullscreen detector uses the Windows .NET Framework C# compiler. Run these commands from the repository root. Stop the dev session before running the remaining commands.
+
+```powershell
 npm ci
 npm run dev
+```
+
+```powershell
 npm run typecheck
 npm test
 npm run test:weather
 npm run build
 node tests/windows-smoke.mjs
+
+# Build the Windows x64 Setup and Portable packages
 npm run dist
 ```
 
-Windows duman testi, geçici bir kullanıcı profiliyle Electron’u başlatır ve kapatır. Ekran ölçülerini, temel arayüz davranışını, kayıt ve yeniden açılışı ve Canvas kare hızını kontrol eder. Paketli uygulama aynı testle denetlenebilir.
+## Performance and validation
 
-```bash
-node tests/windows-smoke.mjs release/win-unpacked/SnowScape.exe
-```
+**39 automated tests passed** for v1.11.1. The Low profile targets 30 FPS. Balanced targets 60 FPS with standard effects. High targets 60 FPS with denser snow and effects. The table below shows historical v1.11.0 benchmarks.
 
-Sürüm ayrıntıları [CHANGELOG.md](CHANGELOG.md) içinde, doğrulama kapsamı [TEST_REPORT.md](TEST_REPORT.md) içinde yer alır.
+| Portable test, median FPS | v1.10.1 | v1.11.0 |
+| --- | ---: | ---: |
+| Fixed scene | 55.5 | 55.5 |
+| Animated scene | 43.7 | 39.7 |
+| Animated scene, reverse run order | 51.3 | 36.2 |
+
+The fixed-scene test used Windows 10 x64 (build 19045), a 1853 × 1080 work area, and the Balanced profile with the guide closed, matched snowfall settings, and plows and the living world disabled. Results are medians of four samples. The animated scene ran slower in both v1.11.0 comparisons. The cause remains unconfirmed. [Test conditions and results in Turkish](TEST_REPORT.md)
+
+## Known limitations
+
+- Validation covers Windows 10 x64. Windows 11 compatibility remains unverified.
+- Full installation, upgrade, and removal with the v1.11.1 Setup remain untested.
+- Manual weather selection and offline fallback were verified. Windows location returned `NoData` on the test machine, so a successful automatic fix with real coordinates remains unverified.
+- The active village can run below the 60 FPS target.
+
+## Planned work
+
+Publish beta downloads and media, verify Setup and Windows 11 on clean machines, investigate animated-scene performance, and test automatic location on more devices.
+
+## Developer, license and credits
+
+Developed by **Sena Gunes**. [GitHub profile](https://github.com/SenaGunes)
+
+SnowScape source code is covered by the [MIT License](LICENSE.txt). Weather data by [Open-Meteo](https://open-meteo.com/) is provided under CC BY 4.0 and adapted to the app’s labels and scene effects. The free API endpoint is for non-commercial use. Place data uses GeoNames. [Open-Meteo data license](https://open-meteo.com/en/licence) · [API terms](https://open-meteo.com/en/terms) · [Third-party notices and GeoNames attribution](THIRD_PARTY_NOTICES.md)

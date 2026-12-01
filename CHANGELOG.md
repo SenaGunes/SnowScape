@@ -1,5 +1,10 @@
 # Değişiklik Günlüğü
 
+## [1.11.1] — Public Beta adayı
+
+- Rehberde büyütülen örnek kar topu, silme adımına geçerken fırlatma hızı almıyor. Normal kar topu fiziği aynı.
+- Rehber testi, silme menüsünü gecikmeli sağ tıklamayla denetliyor. Portable kurtarma testi, başlatıcı ile Electron ana sürecini PID üzerinden ayırıyor.
+
 ## [1.11.0] — İlk açılış ve kullanım rehberi
 
 - Yeni profillerde SnowScape karşılama kartı ve isteğe bağlı 19 adımlık uygulamalı rehber gösteriliyor.

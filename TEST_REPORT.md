@@ -1,5 +1,17 @@
 # SnowScape — Test ve Doğrulama Raporu
 
+## 1.11.1 — Public Beta adayı
+
+Windows 10 x64 (19045), Electron 33.4.11. TypeScript ve üretim derlemesi geçti. 36 motor ve 3 hava servisi testi geçti. Silme menüsü regresyonu, uygulama içi rehberde büyütülen topa gecikmeli sağ tıklamayla denetleniyor.
+
+Dağıtılacak Setup ve Portable EXE’leri v1.11.1 olarak üretildi. İç uygulamalar x64, paketlerdeki `app.asar` aynı ve SHA-256 değerleri sürümün checksum dosyasıyla eşleşiyor. Setup’tan çıkarılan uygulama geçici profilde ilk açılış, canlı hava, kayıt yazma ve yeniden açılış kontrollerini geçti. Tam kurulum, yükseltme ve kaldırma ile Windows 11 bu ortamda test edilmedi.
+
+Dağıtılacak Portable EXE ile üç bağımsız rehber profili 19 adımın tamamını geçti. Zorla kapanma testi, gerçek Electron ana sürecini sonlandırdı ve kaydı farklı bir PID ile doğruladı. Normal çıkış, bozuk birincil kayıt yedeği ve konum onayı iptali de geçti.
+
+Birleşik smoke koşusu tam ekran ön plan durumunu beklerken zaman aşımına uğradı. Ön plan sahipliği doğrulanan ayrı senaryo, dağıtılacak Portable ve Setup’tan çıkarılan uygulamada duraklatma ve devam etmeyi geçti.
+
+Setup paketlerinden çıkarılan v1.11.0 ve v1.11.1 uygulamaları 1853 × 1080 alanda, Dengeli profilde ve küreme kapalıyken A–B–B–A sırasıyla karşılaştırıldı. Canlı dünya kapalıyken medyan FPS 59,50 → 60,00, açıkken 59,90 → 59,95. Her sürüm ve sahne için altı kısa Canvas örneği kullanıldı.
+
 ## 1.11.0 — İlk açılış ve kullanım rehberi
 
 Windows 10 x64 (19045), Electron 33.4.11 ve 1853 × 1080 yerel çalışma alanı. TypeScript ve üretim derlemesi geçti. Önceki 37 otomatik testin yanı sıra doğru eylemle ilerleme ve beklemeden etkileşimli örnek hediye senaryoları geçti. Toplam 39 test.

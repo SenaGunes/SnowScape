@@ -1,9 +1,9 @@
-# SnowScape v1.11.0 kullanım kılavuzu
+# SnowScape v1.11.1 kullanım kılavuzu
 
 ## Başlatma
 
-- **Kurulumlu sürüm** için `SnowScape-Setup-1.11.0-x64.exe` dosyasını açıp sihirbazı izleyin.
-- **Portable sürüm** için `SnowScape-Portable-1.11.0-x64.exe` dosyasını doğrudan açın. Bu sürüm de kayıtları Windows kullanıcı profilinde saklar.
+- **Kurulumlu sürüm** için `SnowScape-Setup-1.11.1-x64.exe` dosyasını açıp sihirbazı izleyin.
+- **Portable sürüm** için `SnowScape-Portable-1.11.1-x64.exe` dosyasını doğrudan açın. Bu sürüm de kayıtları Windows kullanıcı profilinde saklar.
 - Dosya özetini denetlemek için PowerShell’de `Get-FileHash -Algorithm SHA256 <dosya>` komutunu kullanın. Sonucu `SHA256SUMS.txt` ile karşılaştırın.
 
 ## Masaüstünde oynama

@@ -1032,7 +1032,8 @@ export const App: React.FC = () => {
         ? findStackTarget(dragged, physics.getBalls(), stateRef.current.snowmen, (sm) =>
             snowmenSys.getBounds(sm, viewport.width, viewport.height, snow))
         : null;
-      const released = physics.endDrag();
+      // The next lesson uses this same ball as a right-click target.
+      const released = physics.endDrag(!guideGrew.current);
       stackPreviewRef.current = null;
       if (guideGrew.current) {
         guideGrew.current = false;

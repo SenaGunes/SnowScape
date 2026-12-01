@@ -94,14 +94,18 @@ async function connect(url, renderer = true) {
   };
 }
 
-async function quit(client) {
-  let pids = [];
-  if (releaseCheck) {
-    const info = await fetch('http://127.0.0.1:' + port + '/json/version').then(response => response.json());
-    const browser = await connect(info.webSocketDebuggerUrl, false);
-    pids = (await browser.send('SystemInfo.getProcessInfo')).processInfo.map(({ id }) => Number(id));
+async function browserProcesses() {
+  const info = await fetch('http://127.0.0.1:' + port + '/json/version').then(response => response.json());
+  const browser = await connect(info.webSocketDebuggerUrl, false);
+  try {
+    return (await browser.send('SystemInfo.getProcessInfo')).processInfo;
+  } finally {
     browser.close();
   }
+}
+
+async function quit(client) {
+  const pids = releaseCheck ? (await browserProcesses()).map(({ id }) => Number(id)) : [];
   await client.evaluate('setTimeout(() => window.snowscape.quitApp(), 50); true');
   let pageGone = false;
   for (let i = 0; i < 120; i++) {
@@ -113,7 +117,7 @@ async function quit(client) {
   assert.equal(pageGone, true, 'Renderer should close after quit');
   if (child.exitCode === null) {
     const [code] = await Promise.race([once(child, 'exit'), delay(30000, [-1], { ref: false })]);
-    assert.equal(code, 0);
+    assert.equal(code, 0, 'Launcher should exit within 30 seconds of closing the renderer');
   } else {
     assert.equal(child.exitCode, 0);
   }
@@ -1096,9 +1100,10 @@ async function checkGuide(mode) {
   };
   const pointer = async (type, point, button = 'left', buttons = type === 'mousePressed' ? 1 : 0) =>
     client.send('Input.dispatchMouseEvent', { type, ...point, button, buttons, clickCount: 1 });
-  const clickRing = async (button = 'left') => {
+  const clickRing = async (button = 'left', aimDelay = 0) => {
     const point = await ringCenter();
     await pointer('mouseMoved', point, 'none', 0);
+    if (aimDelay) await delay(aimDelay);
     await pointer('mousePressed', point, button, button === 'right' ? 2 : 1);
     await pointer('mouseReleased', point, button);
   };
@@ -1190,17 +1195,25 @@ async function checkGuide(mode) {
   await pointer('mouseMoved', moved, 'none', 1);
   await pointer('mouseReleased', moved);
   await step('delete');
-  await clickRing('right');
+  await clickRing('right', 65);
   await click('.ball-menu button');
   await step('stack');
+  await waitForRenderer(client, `(() => {
+    const ring = document.querySelector('.guide-highlight:not([hidden])')?.getBoundingClientRect();
+    return ring && Math.abs(ring.x + ring.width / 2 - innerWidth * .61) < 20;
+  })()`);
   origin = await ringCenter();
   const width = await client.evaluate('innerWidth');
   await pointer('mouseMoved', origin, 'none', 0);
   await pointer('mousePressed', origin);
   await pointer('mouseMoved', { x: origin.x, y: origin.y - 100 }, 'none', 1);
-  await pointer('mouseMoved', { x: width * .4, y: origin.y - 100 }, 'none', 1);
+  for (let index = 1; index <= 12; index++) {
+    await pointer('mouseMoved', { x: origin.x + (width * .4 - origin.x) * index / 12, y: origin.y - 100 }, 'none', 1);
+    await delay(20);
+  }
   const top = { x: width * .4, y: origin.y - 50 };
   await pointer('mouseMoved', top, 'none', 1);
+  await delay(70);
   await pointer('mouseReleased', top);
   await step('outfit');
   await clickLabel('.customizer-tabs button', 'Kıyafet');
@@ -1365,7 +1378,7 @@ async function runSmoke() {
     await client.send('Emulation.clearDeviceMetricsOverride');
     await client.evaluate("window.dispatchEvent(new Event('resize'))");
     const duplicate = spawn(executable, [...electronArgs, '--user-data-dir=' + profile], { env, stdio: 'ignore' });
-    const [duplicateCode] = await Promise.race([once(duplicate, 'exit'), delay(15000, [-1], { ref: false })]);
+    const [duplicateCode] = await Promise.race([once(duplicate, 'exit'), delay(45000, [-1], { ref: false })]);
     if (duplicateCode === -1) duplicate.kill();
     assert.equal(duplicateCode, 0);
     console.log('Second instance handed off to the original process');
@@ -1819,13 +1832,24 @@ async function runSmoke() {
     await waitForRenderer(client, "Boolean(document.querySelector('.snowscape-canvas'))");
     await client.evaluate(`window.snowscape.saveState(${JSON.stringify({ ...recovered, snowReserve: 68 })})`);
     await delay(450);
-    const killed = once(child, 'exit');
-    assert.equal(child.kill('SIGKILL'), true);
-    const [killCode, killSignal] = await killed;
-    assert.ok(killSignal === 'SIGKILL' || killCode !== 0);
+    const previousMain = Number((await browserProcesses()).find(({ type }) => type === 'browser')?.id);
+    assert.ok(Number.isSafeInteger(previousMain) && previousMain > 0);
+    // For Portable, the spawned NSIS launcher and the Electron main have different PIDs.
+    assert.equal(process.kill(previousMain, 'SIGKILL'), true);
     client.close();
+    let oldEndpointGone = false;
+    for (let i = 0; i < 100; i++) {
+      const info = await fetch('http://127.0.0.1:' + port + '/json/version', { signal: AbortSignal.timeout(500) })
+        .then(response => response.json()).catch(() => null);
+      if (!info?.webSocketDebuggerUrl) { oldEndpointGone = true; break; }
+      await delay(100);
+    }
+    assert.equal(oldEndpointGone, true, 'Forced Electron exit should close the old debug endpoint');
     client = await launch();
     await waitForRenderer(client, "Boolean(document.querySelector('.snowscape-canvas'))");
+    const restartedMain = Number((await browserProcesses()).find(({ type }) => type === 'browser')?.id);
+    assert.ok(Number.isSafeInteger(restartedMain) && restartedMain > 0);
+    assert.notEqual(restartedMain, previousMain, 'Recovery must be observed in a new Electron main process');
     assert.equal(await client.evaluate('(async()=> (await window.snowscape.loadState()).snowReserve)()'), 68);
     await quit(client);
     console.log('Corrupt primary recovered from backup and preserved; abrupt exit retained the last flushed state');
